@@ -105,6 +105,8 @@ function sentence(item: AppNotification): ReactNode {
       return `${who} a validé « ${title} »`
     case 'deliverable_feedback':
       return `${who} a renvoyé des retours sur « ${title} »`
+    case 'document_accepted':
+      return `${who} a accepté « ${title} »`
     case 'update_available':
       return `Piilot ${typeof item.payload.version === 'string' ? item.payload.version : ''} est disponible : installez-la depuis la carte au bas du menu`
     case 'inbound_email_held':
@@ -293,6 +295,22 @@ function NotificationRow({ item, onOpen }: { item: AppNotification; onOpen: () =
   if (item.kind === 'site_incident_opened') {
     return (
       <Link to="/pm/projets/$id/parametres/disponibilite" params={{ id: item.project_id }} onClick={onOpen} className={className}>
+        {body}
+      </Link>
+    )
+  }
+
+  // Un document accepte mene a son panneau, dans l'onglet Documents du projet.
+  if (item.kind === 'document_accepted') {
+    const documentId = typeof item.payload.document_id === 'string' ? item.payload.document_id : undefined
+    return (
+      <Link
+        to="/pm/projets/$id/documents"
+        params={{ id: item.project_id }}
+        search={{ page: 1, document: documentId }}
+        onClick={onOpen}
+        className={className}
+      >
         {body}
       </Link>
     )

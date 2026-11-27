@@ -182,6 +182,9 @@ export function ActionsBox({ actions }: { actions: PortalAction[] }) {
 
 function ActionRow({ action: a }: { action: PortalAction }) {
   const deliverable = a.kind === 'deliverable'
+  // Un document a lire ou a accepter : meme geste qu'un livrable, sa page a lui.
+  const isDocument = a.kind === 'document'
+  const titled = deliverable || isDocument
   const content = (
     <>
       <span
@@ -191,26 +194,33 @@ function ActionRow({ action: a }: { action: PortalAction }) {
           a.overdue ? 'bg-[#fdecec] text-[#e5484d]' : 'bg-[#fff2ea] text-[#ff782b]',
         )}
       >
-        <HugeiconsIcon icon={deliverable ? File01Icon : MessageQuestionIcon} size={20} strokeWidth={1.6} />
+        <HugeiconsIcon icon={titled ? File01Icon : MessageQuestionIcon} size={20} strokeWidth={1.6} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate text-[15px] text-[#1b1b1b]">{deliverable ? a.title : 'L’agence attend votre retour'}</span>
+        <span className="truncate text-[15px] text-[#1b1b1b]">{titled ? a.title : 'L’agence attend votre retour'}</span>
         <span className={cn('flex min-w-0 items-center gap-1 text-[13px]', a.overdue ? 'text-[#e5484d]' : 'text-[#8d8d8d]')}>
           {a.overdue && <HugeiconsIcon icon={Alert02Icon} size={14} strokeWidth={1.8} className="shrink-0" />}
           <span className="truncate">
             {a.project.name}
-            {a.since !== null && ` · ${deliverable ? 'déposé' : 'depuis'} ${since(a.since)}`}
+            {a.since !== null && ` · ${deliverable ? 'déposé' : isDocument ? 'publié' : 'depuis'} ${since(a.since)}`}
           </span>
         </span>
       </span>
       <span className={cn(buttonVariants({ size: 'sm' }), 'shrink-0 max-sm:hidden')}>
-        {deliverable ? 'Voir et valider' : 'Répondre'}
+        {deliverable ? 'Voir et valider' : isDocument ? 'Voir le document' : 'Répondre'}
         <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={2} />
       </span>
       <HugeiconsIcon icon={ArrowRight01Icon} size={18} strokeWidth={1.8} className="shrink-0 text-[#a2a3a7] sm:hidden" />
     </>
   )
   const className = '-mx-1.5 flex items-center gap-3 rounded-[8px] px-1.5 py-2.5 transition-colors hover:bg-[#fafafa]'
+  if (isDocument) {
+    return (
+      <Link to="/client/documents/$id" params={{ id: a.ref_id }} className={className}>
+        {content}
+      </Link>
+    )
+  }
   return deliverable ? (
     <Link to="/client/livrables/$id" params={{ id: a.ref_id }} className={className}>
       {content}
