@@ -504,7 +504,7 @@ de démonstration (voir D15).
   e-mail entrant, import et RGPD. Restent les parcours documentaires, qui
   arrivent avec leurs écrans.*
 
-**Documents de projet** (voir D9 et D16)
+**Documents de projet** (voir D9 et D16, et [la conception](docs/documents-de-projet.md))
 
 Un projet client, hors projet interne, ne change plus d'étape sans ses
 documents. Deux natures, qu'on ne mélange pas :

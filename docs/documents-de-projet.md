@@ -1,8 +1,7 @@
 # Documents de projet — conception (1.7)
 
-> **Statut : conception soumise à validation.** Les questions ouvertes ont
-> été tranchées le 27 novembre 2026 (voir [Décisions](#décisions)). Aucune
-> migration ni aucun code applicatif avant la validation d'ensemble.
+> **Statut : conception validée le 27 novembre 2026**, questions ouvertes
+> comprises (voir [Décisions](#décisions)). Réalisation par lots (§ 9).
 > Références : ROADMAP 1.7.0, décisions D1, D6, D9, D15 et D16.
 
 ## En bref
