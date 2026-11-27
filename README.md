@@ -207,8 +207,11 @@ attente d'un retour, en rouge passé trois jours) et l'**historique** du projet.
 Les compteurs sont tenus par des déclencheurs, rien n'est recompté à
 l'affichage. *Projets* liste chaque projet avec son avancement et sa prochaine
 étape, sous un bandeau des sites : les visiteurs sur trente jours (Umami), un
-site à la fois, et sur la page d'un projet la disponibilité de son site
-(Uptime Kuma). Un projet surveillé sans statistiques le signale à l'équipe.
+site à la fois, et sur la page d'un projet la pastille de son site (Uptime
+Kuma) : « Tout va bien », ou ce qui l'en empêche. Elle mène à la page **Santé
+du site** : état, disponibilité sur trente jours, certificat de sécurité et
+incidents du mois. Un projet surveillé sans statistiques le signale à
+l'équipe.
 
 ![Portail client](docs/images/portail-accueil.jpg)
 
@@ -1030,6 +1033,16 @@ Ce que Piilot en fait :
 - **Projets** : *Paramètres du projet → Disponibilité* lie un ou plusieurs
   sites, en production ou en préproduction, et montre leurs trente derniers
   jours, leur certificat et leurs incidents.
+- **Alerte** : l'ouverture d'un incident sur un site de production prévient
+  les comptes qui gèrent les rapports (les admins par défaut), par la cloche
+  et par e-mail, dans les quinze secondes. Un site qui retombe dans l'heure ne
+  prévient pas une seconde fois ; la préproduction et les sites liés à aucun
+  projet ne préviennent pas : Kuma s'en charge lui-même.
+- **Portail** : le client voit, pour chaque site de production, une pastille
+  — tout va bien, certificat à renouveler (14 jours ou moins), incidents ce
+  mois-ci, hors ligne — et la page *Santé du site* : état, trente jours,
+  certificat et incidents du mois. Le certificat vient de `/metrics` : Kuma
+  donne les jours restants, l'échéance s'en déduit à un jour près.
 
 Aucun écran n'appelle Kuma : la relève est une tâche de fond, et la page du
 module lit ce qu'elle a écrit.
