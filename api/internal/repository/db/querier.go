@@ -134,6 +134,11 @@ type Querier interface {
 	CountInterventions(ctx context.Context, arg CountInterventionsParams) (int32, error)
 	CountOpenInvitations(ctx context.Context) (int64, error)
 	CountPortalInterventions(ctx context.Context, projectID uuid.UUID) (int32, error)
+	// Les incidents qui touchent le mois, par site : la pastille du portail.
+	// L'index uptime_incidents_month borne la lecture aux incidents finis depuis
+	// le debut du mois ou en cours : quelques lignes par site, jamais
+	// l'historique.
+	CountPortalMonthIncidents(ctx context.Context, arg CountPortalMonthIncidentsParams) ([]CountPortalMonthIncidentsRow, error)
 	CountProjectDomains(ctx context.Context, projectID uuid.UUID) (int32, error)
 	CountProjectTemplates(ctx context.Context) (int64, error)
 	CountProjects(ctx context.Context, arg CountProjectsParams) (int64, error)
@@ -846,6 +851,9 @@ type Querier interface {
 	// Ce que le client voit : les interventions visibles, avec la note qui lui
 	// est destinee. Ni la note interne, ni qui l'a faite.
 	ListPortalInterventions(ctx context.Context, arg ListPortalInterventionsParams) ([]ListPortalInterventionsRow, error)
+	// Une page des incidents du mois pour des sites, les plus recents d'abord,
+	// meme commences le mois precedent.
+	ListPortalMonthIncidents(ctx context.Context, arg ListPortalMonthIncidentsParams) ([]ListPortalMonthIncidentsRow, error)
 	// Les comptes du portail a prevenir pour un projet : ceux de son client,
 	// actifs. Les projets internes n'ont pas de client a prevenir.
 	ListPortalRecipientsOfProject(ctx context.Context, projectID uuid.UUID) ([]ListPortalRecipientsOfProjectRow, error)
@@ -1094,8 +1102,13 @@ type Querier interface {
 	// Qui prevenir d'une nouvelle version : les comptes actifs qui peuvent
 	// l'installer.
 	ListUpdateRecipients(ctx context.Context) ([]uuid.UUID, error)
+	// Les jours de la fenetre pour quelques sites : la frise de la page.
+	ListUptimeDaysOf(ctx context.Context, arg ListUptimeDaysOfParams) ([]ListUptimeDaysOfRow, error)
 	// Les incidents les plus recents d'abord, tous sites ou ceux d'un projet.
 	ListUptimeIncidents(ctx context.Context, arg ListUptimeIncidentsParams) ([]ListUptimeIncidentsRow, error)
+	// Les incidents que l'alerte n'a pas encore traites, les plus anciens
+	// d'abord.
+	ListUptimeIncidentsToAlert(ctx context.Context) ([]ListUptimeIncidentsToAlertRow, error)
 	// Les sites et leur disponibilite sur la fenetre : la somme de trente
 	// agregats journaliers au plus par site, jamais les controles eux-memes.
 	ListUptimeMonitors(ctx context.Context, arg ListUptimeMonitorsParams) ([]ListUptimeMonitorsRow, error)
@@ -1141,6 +1154,10 @@ type Querier interface {
 	// « renomme de A vers B » pour un seul renommage. Le verrou les met en file,
 	// la seconde voit le travail de la premiere et n'a plus rien a journaliser.
 	LockTicket(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
+	// La derniere alerte du site, relue sous verrou en tete de transaction : le
+	// site se verrouille avant l'incident, dans l'ordre du webhook et de la
+	// releve, et deux passages concurrents ne previennent pas deux fois.
+	LockUptimeMonitorAlert(ctx context.Context, id uuid.UUID) (*time.Time, error)
 	LockUser(ctx context.Context, id uuid.UUID) error
 	LockUserForErasure(ctx context.Context, id uuid.UUID) (LockUserForErasureRow, error)
 	LogTaskActivity(ctx context.Context, arg LogTaskActivityParams) error
@@ -1171,6 +1188,9 @@ type Querier interface {
 	MarkSiteUpdateDispatched(ctx context.Context, arg MarkSiteUpdateDispatchedParams) error
 	// Le jeton reste valable : un compte rendu en retard vaut mieux que l'ignorance.
 	MarkSiteUpdateStuck(ctx context.Context, arg MarkSiteUpdateStuckParams) (int64, error)
+	// Zero ligne : une autre instance l'a traite entre-temps.
+	MarkUptimeIncidentAlerted(ctx context.Context, arg MarkUptimeIncidentAlertedParams) (int64, error)
+	MarkUptimeMonitorAlerted(ctx context.Context, arg MarkUptimeMonitorAlertedParams) error
 	// Les sites que la releve n'a plus vus.
 	MarkUptimeMonitorsAbsent(ctx context.Context, arg MarkUptimeMonitorsAbsentParams) error
 	MarkVersionReminded(ctx context.Context, id uuid.UUID) error
@@ -1216,6 +1236,10 @@ type Querier interface {
 	// Un projet du client de l'appelant. Aucune ligne s'il appartient a un autre.
 	PortalGetProject(ctx context.Context, arg PortalGetProjectParams) (PortalGetProjectRow, error)
 	PortalGetTicket(ctx context.Context, arg PortalGetTicketParams) (PortalGetTicketRow, error)
+	// Les sites de production surveilles d'un projet du client, module actif :
+	// la page « Sante du site ». Rien pour le projet d'un autre client, ni pour
+	// un projet interne : c'est le controle d'acces.
+	PortalHealthSites(ctx context.Context, arg PortalHealthSitesParams) ([]PortalHealthSitesRow, error)
 	// Les livrables soumis d'un projet. Un brouillon — rien encore de depose —
 	// ne regarde pas le client.
 	PortalListDeliverables(ctx context.Context, projectID uuid.UUID) ([]PortalListDeliverablesRow, error)
@@ -1258,6 +1282,9 @@ type Querier interface {
 	// La page « Maintenance » du portail existe : le projet est sous formule, ou
 	// il a des interventions visibles.
 	PortalProjectHasMaintenance(ctx context.Context, projectID uuid.UUID) (bool, error)
+	// La page « Sante du site » existe : module actif et site de production
+	// surveille. Le drapeau de la fiche projet, comme les statistiques.
+	PortalProjectHasSiteHealth(ctx context.Context, projectID uuid.UUID) (bool, error)
 	PortalProjectHasStatistics(ctx context.Context, projectID uuid.UUID) (bool, error)
 	PortalProjectOfClient(ctx context.Context, arg PortalProjectOfClientParams) (bool, error)
 	// Les demandes visibles d'un projet du client, les plus recemment actives
@@ -1270,7 +1297,8 @@ type Querier interface {
 	PortalRecentActivity(ctx context.Context, arg PortalRecentActivityParams) ([]PortalRecentActivityRow, error)
 	// Les sites de production surveilles des projets du client, module actif,
 	// et leurs agregats depuis une date : la disponibilite du portail. Un releve
-	// manque ne compte ni pour ni contre.
+	// manque ne compte ni pour ni contre. Le certificat nourrit la pastille du
+	// bandeau.
 	PortalUptimeSites(ctx context.Context, arg PortalUptimeSitesParams) ([]PortalUptimeSitesRow, error)
 	ProjectExists(ctx context.Context, id uuid.UUID) (bool, error)
 	// Dit si une cle du magasin est le logo d'un projet : le magasin est commun
@@ -1695,6 +1723,10 @@ type Querier interface {
 	// Le site tel que la releve le voit. status_changed_at ne bouge qu'au
 	// changement d'etat : c'est l'heure de debut d'un incident deduit.
 	UpsertUptimeMonitor(ctx context.Context, arg UpsertUptimeMonitorParams) (uuid.UUID, error)
+	// Le projet a prevenir pour un site : celui qui l'a en production. Un site
+	// partage par deux projets — le chantier, puis sa maintenance — designe le
+	// plus recent, celui que l'equipe suit aujourd'hui.
+	UptimeAlertProject(ctx context.Context, monitorID uuid.UUID) (UptimeAlertProjectRow, error)
 	UptimeMonitorsExist(ctx context.Context, ids []uuid.UUID) (int32, error)
 	UptimeProjectExists(ctx context.Context, id uuid.UUID) (bool, error)
 	ValidateReport(ctx context.Context, arg ValidateReportParams) (int64, error)

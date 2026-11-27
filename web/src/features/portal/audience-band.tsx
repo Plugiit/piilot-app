@@ -1,5 +1,6 @@
-import { ArrowDown01Icon } from '@hugeicons/core-free-icons'
+import { ArrowDown01Icon, ArrowRight01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { Link } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 
 import {
@@ -10,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { formatNumber, localDate } from '@/features/analytics/format'
+import { healthLabel } from '@/features/uptime/format'
 import { cn } from '@/lib/utils'
 import type { AudienceSite, PortalUptimeSite } from '@/types/api'
 
@@ -118,28 +120,38 @@ export function AudienceBand({
 }
 
 /**
- * La disponibilite d'un site surveille : son etat, et la part du temps ou il a
- * repondu sur trente jours. Hors ligne, la ligne passe en blanc plein pour se
- * voir sur l'orange.
+ * La pastille d'un site surveille : « Tout va bien », ou ce qui l'empeche, et
+ * la part du temps ou il a repondu sur trente jours. Elle mene a la page
+ * « Sante du site ». Hors ligne, elle passe en blanc plein pour se voir sur
+ * l'orange.
  */
 function UptimeLine({ site, named }: { site: PortalUptimeSite; named: boolean }) {
   const down = site.status === 'down'
+  // En attente ou en maintenance, l'etat dit mieux que la pastille ce qui se
+  // passe a l'instant.
+  const label = site.status === 'up' ? healthLabel(site.health, site.month_incidents) : UPTIME_STATUS[site.status]
+  const dot = down ? 'bg-[#d92d20]' : site.status !== 'up' ? 'bg-white/60' : site.health === 'ok' ? 'bg-[#7ee2a8]' : 'bg-[#eab308]'
   return (
-    <p
+    <Link
+      to="/client/projets/$id/sante"
+      params={{ id: site.project_id }}
       className={cn(
-        'flex h-7 shrink-0 items-center gap-1.5 rounded-[8px] px-2.5 text-[13px] whitespace-nowrap',
-        down ? 'bg-white font-medium text-[#d92d20]' : 'bg-white/10 text-white/80',
+        'flex h-7 shrink-0 items-center gap-1.5 rounded-[8px] px-2.5 text-[13px] whitespace-nowrap transition-colors',
+        'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white',
+        down ? 'bg-white font-medium text-[#d92d20] hover:bg-white/90' : 'bg-white/10 text-white/80 hover:bg-white/20 hover:text-white',
       )}
     >
-      <span aria-hidden className={cn('size-2 rounded-full', down ? 'bg-[#d92d20]' : site.status === 'up' ? 'bg-[#7ee2a8]' : 'bg-white/60')} />
+      <span className="sr-only">Santé du site : </span>
+      <span aria-hidden className={cn('size-2 rounded-full', dot)} />
       {named && <span className="max-w-[160px] truncate">{site.name} ·</span>}
-      {UPTIME_STATUS[site.status]}
+      {label}
       {site.uptime_30d !== null && (
-        <span className={down ? undefined : 'text-white/60'}>
+        <span className={cn('hidden sm:inline', !down && 'text-white/60')}>
           · <span className={cn('tabular-nums', !down && 'font-medium text-white')}>{UPTIME.format(site.uptime_30d)} %</span> sur 30 jours
         </span>
       )}
-    </p>
+      <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.8} className="shrink-0" />
+    </Link>
   )
 }
 

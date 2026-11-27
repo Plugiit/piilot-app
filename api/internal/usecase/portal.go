@@ -98,6 +98,9 @@ type PortalProjectDetail struct {
 	// Le projet est sous formule, ou a des interventions visibles : la page
 	// « Maintenance » existe.
 	Maintenance bool `json:"maintenance"`
+	// Le module de disponibilite est actif et un site de production est
+	// surveille : la page « Sante du site » existe.
+	SiteHealth bool `json:"site_health"`
 }
 
 // PortalNextStep est l'encart « Prochaine etape » d'un projet.
@@ -338,6 +341,9 @@ func (s *PortalService) Project(ctx context.Context, userID, projectID uuid.UUID
 	}
 	if out.Maintenance, err = s.q.PortalProjectHasMaintenance(ctx, projectID); err != nil {
 		return PortalProjectDetail{}, fmt.Errorf("maintenance du projet : %w", err)
+	}
+	if out.SiteHealth, err = s.q.PortalProjectHasSiteHealth(ctx, projectID); err != nil {
+		return PortalProjectDetail{}, fmt.Errorf("sante du site du projet : %w", err)
 	}
 
 	deployments, err := s.q.ListDeploymentsOfProject(ctx, db.ListDeploymentsOfProjectParams{ProjectID: projectID, MaxRows: 1})

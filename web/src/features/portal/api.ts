@@ -32,6 +32,19 @@ export const portalSitesQuery = queryOptions({
   staleTime: 5 * 60_000,
 })
 
+/**
+ * La page « Santé du site » d'un projet : ses sites de production, leur
+ * certificat et les incidents du mois, une page de vingt a la fois.
+ */
+export function portalSiteHealthQuery(id: string, page: number) {
+  return queryOptions({
+    queryKey: [...portalKeys.project(id), 'site-health', page] as const,
+    queryFn: async () =>
+      unwrap(await api.GET('/api/v1/client/projects/{id}/site-health', { params: { path: { id }, query: { page } } })),
+    staleTime: 60_000,
+  })
+}
+
 export function portalReviewQuery(id: string, token: string) {
   return queryOptions({
     queryKey: portalKeys.review(id, token),

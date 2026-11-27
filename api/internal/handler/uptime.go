@@ -21,6 +21,7 @@ type UptimeService interface {
 	Incidents(ctx context.Context, page, pageSize int) (usecase.UptimeIncidentPage, error)
 	ProjectUptime(ctx context.Context, projectID uuid.UUID) (usecase.ProjectUptimeView, error)
 	SetProjectSites(ctx context.Context, projectID uuid.UUID, sites []usecase.ProjectSiteInput) (usecase.ProjectUptimeView, error)
+	PortalSiteHealth(ctx context.Context, userID, projectID uuid.UUID, page int) (usecase.PortalSiteHealth, error)
 }
 
 // Uptime porte les modules et la disponibilite des sites.
@@ -147,6 +148,20 @@ func (h *Uptime) SetProject(c fiber.Ctx) error {
 		sites = append(sites, usecase.ProjectSiteInput{MonitorID: monitor, Environment: s.Environment})
 	}
 	out, err := h.svc.SetProjectSites(c.Context(), id, sites)
+	if err != nil {
+		return err
+	}
+	return c.JSON(out)
+}
+
+// PortalHealth rend la page « Sante du site » d'un projet du client : ses
+// sites de production, leur certificat et les incidents du mois.
+func (h *Uptime) PortalHealth(c fiber.Ctx) error {
+	user, id, err := portalProject(c)
+	if err != nil {
+		return err
+	}
+	out, err := h.svc.PortalSiteHealth(c.Context(), user, id, queryInt(c, "page", 1))
 	if err != nil {
 		return err
 	}

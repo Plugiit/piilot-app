@@ -1,4 +1,5 @@
 import {
+  Activity01Icon,
   ArrowLeft01Icon,
   ArrowRight01Icon,
   Calendar03Icon,
@@ -109,11 +110,21 @@ function ClientProjectPage() {
 
           <div className="flex shrink-0 flex-wrap items-center gap-4">
             {project.team.length > 0 && <Avatars people={project.team} max={6} size={32} />}
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {project.maintenance && (
                 <Link to="/client/projets/$id/maintenance" params={{ id: project.id }} className={cn(buttonVariants({ variant: 'outline', size: 'lg' }), 'border-[#d0d1d3]')}>
                   <HugeiconsIcon icon={Wrench01Icon} size={18} strokeWidth={1.8} />
                   Maintenance
+                </Link>
+              )}
+              {project.site_health && (
+                <Link
+                  to="/client/projets/$id/sante"
+                  params={{ id: project.id }}
+                  className={cn(buttonVariants({ variant: 'outline', size: 'lg' }), 'border-[#d0d1d3]')}
+                >
+                  <HugeiconsIcon icon={Activity01Icon} size={18} strokeWidth={1.8} />
+                  Santé du site
                 </Link>
               )}
               {project.statistics && (
