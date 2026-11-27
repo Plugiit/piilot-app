@@ -1,8 +1,9 @@
 # Documents de projet — conception (1.7)
 
-> **Statut : proposition à valider.** Aucune migration ni aucun code
-> applicatif avant validation. Références : ROADMAP 1.7.0, décisions D1, D6,
-> D9, D15 et D16.
+> **Statut : conception soumise à validation.** Les questions ouvertes ont
+> été tranchées le 27 novembre 2026 (voir [Décisions](#décisions)). Aucune
+> migration ni aucun code applicatif avant la validation d'ensemble.
+> Références : ROADMAP 1.7.0, décisions D1, D6, D9, D15 et D16.
 
 ## En bref
 
@@ -206,8 +207,9 @@ CREATE INDEX acknowledgements_project_idx ON acknowledgements (project_id, at DE
 
 - **En ajout seul**, avec la même garde que `audit_log`. Les seules
   modifications admises sont les clés `user_id` et `client_id` remises à nul,
-  quand le compte ou le client disparaît ; les valeurs figées restent. Un
-  effacement n'est possible que sous `piilot.evidence_purge`.
+  quand le compte ou le client disparaît ; les valeurs figées restent.
+  L'effacement, et l'anonymisation par la purge probatoire (§ 5), ne sont
+  possibles que sous `piilot.evidence_purge`.
 - Les clés étrangères sont en `NO ACTION`, sans cascade : supprimer un projet
   qui porte des accusés échoue, sauf si l'effacement RGPD supprime d'abord les
   accusés, explicitement (voir § 7).
@@ -336,9 +338,11 @@ CREATE TABLE acceptance_report_reminders (
     rank       integer NOT NULL,
     sent_at    timestamptz NOT NULL DEFAULT now(),
     -- Destinataires figes : l'e-mail sortant peut etre purge, la trace reste.
-    recipients text[] NOT NULL,
+    -- Vides apres la duree de conservation ; le nombre, lui, reste.
+    recipients      text[]  NOT NULL,
+    recipient_count integer NOT NULL,
     CONSTRAINT acceptance_report_reminders_rank_unique UNIQUE (report_id, rank),
-    CONSTRAINT acceptance_report_reminders_recipients_check CHECK (cardinality(recipients) > 0)
+    CONSTRAINT acceptance_report_reminders_count_check CHECK (recipient_count > 0)
 );
 ```
 
@@ -370,7 +374,8 @@ CREATE TABLE acceptance_report_reminders (
    réserve quand son ticket passe à `done` (corrigée), `annule` ou supprimé
    (sans suite). Le PV est clos quand `reservations_open` revient à zéro. Un
    PV clos ne se rouvre pas : un ticket rouvert ensuite ne compte plus pour
-   lui.
+   lui. **Le projet ne passe en « livré » qu'une fois le PV clos** (décision
+   3) : avec réserves, il attend la levée de la dernière.
 
    Un déclencheur plutôt que l'applicatif, parce que le statut d'un ticket
    change par plusieurs chemins (fiche, tableau, e-mail, Git). C'est le parti
@@ -414,6 +419,9 @@ CREATE TABLE project_amendments (
     amount_cents   bigint,
     -- Allongement du delai, en jours.
     delay_days     integer NOT NULL DEFAULT 0,
+    -- Heures vendues en plus, facultatives : une donnee de budget, cachee
+    -- comme le montant.
+    hours_added    numeric(7, 2),
     content        bytea,
     content_sha256 bytea,
     issued_at      timestamptz,
@@ -421,6 +429,9 @@ CREATE TABLE project_amendments (
     outcome        text,
     decided_at     timestamptz,
     withdrawn_at   timestamptz,
+    -- L'admin a reporte les heures et les jours sur le projet.
+    applied_at     timestamptz,
+    applied_by     uuid REFERENCES users (id) ON DELETE SET NULL,
     replaces_id    uuid REFERENCES project_amendments (id),
     created_by     uuid REFERENCES users (id) ON DELETE SET NULL,
     created_at     timestamptz NOT NULL DEFAULT now(),
@@ -430,6 +441,9 @@ CREATE TABLE project_amendments (
     CONSTRAINT project_amendments_title_check CHECK (btrim(title) <> ''),
     CONSTRAINT project_amendments_amount_check CHECK (amount_cents IS NULL OR amount_cents >= 0),
     CONSTRAINT project_amendments_delay_check CHECK (delay_days >= 0),
+    CONSTRAINT project_amendments_hours_check CHECK (hours_added IS NULL OR hours_added > 0),
+    -- On ne reporte qu'un avenant accepte.
+    CONSTRAINT project_amendments_applied_check CHECK (applied_at IS NULL OR outcome = 'accepte'),
     CONSTRAINT project_amendments_outcome_check CHECK (outcome IN ('accepte', 'refuse')),
     CONSTRAINT project_amendments_issued_check CHECK (
         (issued_at IS NULL) = (numero IS NULL)
@@ -458,8 +472,14 @@ CREATE INDEX project_amendments_ticket_idx ON project_amendments (ticket_id);
   aussi `budgets.read`. Sans cette permission, le montant est retiré de la
   réponse, et l'empreinte affichée ne révèle rien.
 - Après émission, le contenu est figé, comme pour le PV. Un avenant à revoir
-  est retiré, puis remplacé (`replaces_id`).
-- Le client voit le montant : c'est le sien.
+  est retiré, puis remplacé (`replaces_id`). Seuls `outcome`, `decided_at`,
+  `withdrawn_at`, `applied_at` et `applied_by` bougent encore.
+- **Report en un clic** (décision 8). Une fois l'avenant accepté, l'écran
+  propose à l'admin « +12 h vendues, échéance au 14 mars ». Un clic ajoute
+  `hours_added` à `projects.hours_sold` et `delay_days` à `projects.due_on`
+  (si l'échéance existe), puis pose `applied_at`, dans une transaction. Rien
+  n'est fait automatiquement : l'équipe a pu ajuster le projet entre-temps.
+- Le client voit le montant et les heures : ce sont les siens.
 
 ### 1.5 Projets, clients et dérogations
 
@@ -552,9 +572,15 @@ $$;
   « accepté ». Publier une nouvelle version d'un devis accepté le fait donc
   repasser à « à accepter ». Un projet déjà en production y reste, mais une
   nouvelle entrée en production exigera la nouvelle version.
-- `project_acceptance_granted(project)` : le **dernier PV émis** du projet a
-  pour issue `sans_reserves`, `avec_reserves` ou `tacite`. Un PV en attente ou
-  refusé bloque.
+- `project_acceptance_granted(project)` : le **dernier PV émis** du projet est
+  **clos** (`closed_at` posé). Sans réserves ou tacite, il l'est dès sa date ;
+  avec réserves, à la levée de la dernière (décision 3). Un PV en attente,
+  refusé ou dont des réserves restent ouvertes bloque.
+- `personal_data` non renseigné bloque l'entrée en production (décision 5) :
+  la question se pose dès le cadrage.
+- Le contrôle s'applique à **tous les projets**, y compris ceux qui sont en
+  cours le jour de la mise en service (décision 4). Un projet déjà en
+  production sans PV passera en « livré » par une dérogation motivée.
 - `livre` et `hebergement` exigent aussi le devis et le cahier des charges.
   On ne contourne donc pas la production en passant de `cadrage` à `livre`.
   `hebergement` est gardé comme `livre`, sinon `production → hebergement`
@@ -635,7 +661,8 @@ Et la permission existante **`budgets.read`** (admin), qui porte D1 :
 - lire et fixer le montant d'un avenant, et donc l'émettre ;
 - **ouvrir le fichier** d'un devis, d'un contrat ou d'une cession de droits,
   et en déposer. L'équipe voit qu'ils existent et où ils en sont, pas leur
-  contenu chiffré (question 6).
+  contenu chiffré (décision 6) ;
+- lire `hours_added` d'un avenant, et reporter un avenant sur le projet.
 
 `documents.acknowledge` n'est accordée qu'au rôle client. Ses routes vivent
 de toute façon sous `/client`, derrière `RequireRole("client")`. Un admin ne
@@ -674,6 +701,7 @@ l'écran n'en montre qu'une partie.
 | | `PATCH /admin/amendments/:id` | `documents.write` (+ `budgets.read` pour `amount_cents`) | Brouillon |
 | | `POST /admin/amendments/:id/issue` | `documents.write` + `budgets.read` | Émission |
 | | `POST /admin/amendments/:id/withdraw` | `documents.write` | Retrait d'un avenant émis sans réponse |
+| | `POST /admin/amendments/:id/apply` | `projects.write` + `budgets.read` | Report des heures et des jours sur le projet ; 409 si l'avenant n'est pas accepté ou déjà reporté |
 | | `DELETE /admin/amendments/:id` | `documents.write` | Brouillon seulement |
 | **Changement d'étape** (en-tête du projet, paramètres) | `PATCH /admin/projects/:id` | `projects.write` (+ `documents.manage` si `stage_override_reason`) | Champs ajoutés : `stage_override_reason`, `personal_data`. 409 `STAGE_BLOCKED` avec les manques |
 | | `POST /admin/projects` | idem | Même règle à la création |
@@ -714,7 +742,7 @@ pas celui-là ».
 | Tâche | Fréquence | Ce qu'elle fait |
 |---|---|---|
 | **Recette** (`StartAcceptanceJob`) | 15 min | Pour chaque PV en attente (`SKIP LOCKED`, deux instances ne se gênent pas) : envoie la relance due (rang `reminders_sent + 1`, échéance `issued_at + reminder_days[rang]`), l'inscrit avec ses destinataires et met les compteurs à jour, dans la même transaction que la mise en file de l'e-mail. Puis déclare tacites les PV qui remplissent les conditions du § 1.3, ouvre la garantie, avertit l'équipe et informe le client. Elle écrit au journal `acceptance.tacit`, sans acteur |
-| **Purge probatoire** | quotidienne | Seulement si les questions 1 et 2 la retiennent : anonymise les accusés et les relances au-delà de la durée de conservation |
+| **Purge probatoire** | quotidienne | Au-delà de `EVIDENCE_RETENTION` (52 560 h, soit 6 ans, par défaut ; décision 2) : vide l'adresse, le nom, l'IP et l'agent des accusés, et les destinataires des relances, sous `piilot.evidence_purge`. Les empreintes, dates et décisions restent. Écrit au journal `evidence.purged`, avec des compteurs seulement |
 
 Aucun e-mail ne part pendant une requête HTTP : tout passe par
 `email_outbox`, comme aujourd'hui.
@@ -736,10 +764,12 @@ Aucun e-mail ne part pendant une requête HTTP : tout passe par
 | `POST /client/acceptance-reports/:id/decision` | `portal.acceptance_decided` (`outcome`) |
 | `POST /admin/amendments/:id/issue` | `amendment.issued` |
 | `POST /admin/amendments/:id/withdraw` | `amendment.withdrawn` |
+| `POST /admin/amendments/:id/apply` | `amendment.applied` |
+| `POST /admin/rgpd/erasures` (champ ajouté) | `rgpd.erasure_requested` (`evidence_override_reason`) |
 | `POST /client/amendments/:id/decision` | `portal.amendment_decided` (`decision`) |
 | `PATCH /admin/projects/:id` (`onlyIf: stage_override_reason`) | `project.stage_override` (`status`, `stage_override_reason`) |
 | `PUT /admin/documents/settings` | `settings.documents_updated` |
-| (tâche de fond) | `acceptance.tacit` |
+| (tâches de fond) | `acceptance.tacit`, `evidence.purged` |
 
 Le téléchargement d'un document par le client avant son acceptation est
 ainsi tracé, sans être exigé.
@@ -767,25 +797,36 @@ clos, avenant émis, reçu de réponse à un avenant.
   (contenu, décision, réserves, relances), avenants, dérogations.
 - Sujet compte : les accusés qu'il a donnés et les réserves qu'il a écrites.
 
-**Effacement d'un compte** (anonymisation). Les accusés gardent l'adresse, le
-nom, l'IP et l'agent figés, et les relances leurs destinataires. C'est une
-conservation pour la constatation et la défense de droits en justice
-(art. 17-3-e). Le parti est le même que pour `actor_email` dans le journal
-d'audit. À écrire dans `docs/rgpd.md`, avec la durée de la question 2.
+**Conservation probatoire** (décisions 1 et 2). Une preuve est conservée
+6 ans après sa date (`EVIDENCE_RETENTION`) : la prescription de 5 ans, plus
+une marge. C'est une conservation pour la constatation et la défense de
+droits en justice (art. 17-3-e). Est « sous conservation » un client qui a au
+moins un accusé, ou un PV tacite, de moins de 6 ans.
 
-**Effacement d'un client** (suppression complète). C'est le conflit réel de
-cette conception. Aujourd'hui, `DELETE FROM projects` emporterait le devis
-accepté, le PV et leurs accusés : la preuve disparaîtrait au moment où le
-client part, c'est-à-dire souvent quand un litige devient possible. Deux
-mécanismes sont prévus dans tous les cas :
+**Effacement d'un compte** (anonymisation). Le compte est anonymisé comme
+aujourd'hui. Ses accusés gardent l'adresse, le nom, l'IP et l'agent figés, et
+les relances leurs destinataires, jusqu'à ce que la purge probatoire les vide.
+Le parti est le même que pour `actor_email` dans le journal d'audit.
 
-- les gardes n'autorisent la suppression qu'en déclarant
-  `piilot.evidence_purge`, et l'effacement supprime explicitement les accusés
-  avant les projets (clés en `NO ACTION`) ;
-- l'effacement relève les `storage_key` des versions de documents, et les
-  supprime du disque après le COMMIT, comme les autres fichiers.
+**Effacement d'un client** (suppression complète). Sans cette règle,
+`DELETE FROM projects` emporterait le devis accepté, le PV et leurs accusés :
+la preuve disparaîtrait au moment où le client part, c'est-à-dire souvent
+quand un litige devient possible. Désormais :
 
-Reste à trancher ce qu'il fait par défaut (question 1).
+- la demande (`POST /admin/rgpd/erasures`) est **refusée** pour un client
+  sous conservation : 409 `EVIDENCE_RETAINED`, avec la date de fin de
+  conservation. L'écran RGPD l'affiche et propose l'export ;
+- l'admin peut **forcer** avec `evidence_override_reason` (au moins 10
+  caractères). Le motif est gardé dans une colonne ajoutée à `rgpd_erasures`,
+  et écrit au journal. Les comptes étant désactivés dès la demande, aucun
+  accusé ne peut arriver pendant le délai de rétractation ;
+- à l'exécution, l'effacement déclare `piilot.evidence_purge`, supprime
+  explicitement les accusés avant les projets (clés en `NO ACTION`), relève
+  les `storage_key` des versions de documents et les supprime du disque après
+  le COMMIT, comme les autres fichiers.
+
+À reporter dans `docs/rgpd.md` avec le lot 1 : ce qui est conservé, pourquoi,
+combien de temps, et le refus d'effacement.
 
 ---
 
@@ -828,12 +869,14 @@ Chacun se livre seul et laisse l'application cohérente.
   déclencheurs.
 - API : routes du § 4 pour les documents (admin et portail), dossier de
   preuve, règles d'audit, e-mails de publication et de reçu, notification
-  `document_accepted`. RGPD : export, et relevé des clés de fichiers à
-  l'effacement.
+  `document_accepted`. RGPD : export, refus d'effacement d'un client sous
+  conservation (et son forçage motivé), relevé des clés de fichiers,
+  purge probatoire, mise à jour de `docs/rgpd.md`.
 - Front : onglet Documents, panneau d'un document, onglet et page Document du
   portail, compteur « en attente du client », outil de vérification.
 - Tests : intégration (immutabilité, unicité des accusés, 409 sur empreinte
-  changée, filtre par client, devis invisible de `team`) et bout en bout
+  changée, filtre par client, devis, contrat et cession invisibles de `team`,
+  effacement refusé sous conservation, purge au-delà de 6 ans) et bout en bout
   « acceptation d'un document ».
 - **Terminé quand** un client accepte un devis depuis le portail, reçoit son
   reçu, et l'agence voit l'accusé horodaté avec l'empreinte.
@@ -866,21 +909,22 @@ Chacun se livre seul et laisse l'application cohérente.
   dialogue de blocage avec la liste des manques et, pour l'admin, le champ
   motif ; dérogations visibles dans l'onglet Documents.
 - Tests : intégration sur chaque chemin d'écriture du statut (création,
-  modification, import, bascule « interne »), et bout en bout « passage
-  d'étape bloqué ».
+  modification, import, bascule « interne »), PV avec réserves ouvertes qui
+  bloque « livré », et bout en bout « passage d'étape bloqué ».
 - **Terminé quand** aucun chemin ne fait passer un projet client en
-  production sans devis ni cahier des charges acceptés, ni en livré sans PV,
-  sauf par une dérogation motivée.
+  production sans devis ni cahier des charges acceptés, ni en livré sans PV
+  clos, sauf par une dérogation motivée.
 
 ### Lot 4 — Avenant
 
 - Migration : `project_amendments`, cible avenant dans `acknowledgements`.
 - API : routes avenant, ajout à la fiche ticket (admin et portail), montant
-  sous `budgets.read`, e-mails, notification.
+  et heures sous `budgets.read`, report sur le projet, e-mails, notification.
 - Front : bouton « Rédiger un avenant » sur un ticket évolution, écran
-  avenant, page avenant du portail.
-- Tests : intégration (montant absent de toute réponse pour `team`, émission
-  refusée sans montant ni `budgets.read`, ticket non évolution refusé).
+  avenant avec le report en un clic, page avenant du portail.
+- Tests : intégration (montant et heures absents de toute réponse pour
+  `team`, émission refusée sans montant ni `budgets.read`, ticket non
+  évolution refusé, report unique et réservé à un avenant accepté).
 - **Terminé quand** un client accepte sur le portail un avenant chiffré ouvert
   depuis son ticket, et qu'un compte `team` n'en a jamais vu le montant.
 
@@ -904,47 +948,39 @@ blocage existe.
   attente », **événements** CRM, Discord ou connecteur Claude pour ces
   objets : plus tard, si le besoin se confirme.
 - **Facturation de l'avenant** : hors de Piilot.
-- **Effets automatiques d'un avenant accepté** sur le budget ou l'échéance :
-  voir question 8.
+- **Report automatique d'un avenant accepté** sur le budget ou l'échéance :
+  écarté au profit du report en un clic (décision 8).
+- **Comptes « signataires »** : tout compte du portail engage le client
+  (décision 7), ce que les CGV doivent dire.
 
 ---
 
-## Questions ouvertes
+## Décisions
 
-1. **Quand un client demande l'effacement de ses données, faut-il effacer
-   aussi ses devis acceptés, ses PV et leurs accusés ?**
-   Je propose que non : l'effacement serait refusé (409, avec la date de fin
-   de conservation) tant que ces preuves sont dans leur durée de
-   conservation, et l'admin pourrait forcer avec un motif. L'autre voie est
-   de tout effacer, comme aujourd'hui.
-2. **Combien de temps faut-il garder ces preuves, et l'identité figée dans
-   les accusés d'un compte anonymisé ?**
-   Je propose 6 ans après l'accusé : la prescription de 5 ans, plus une
-   marge. Peux-tu le faire confirmer par le conseil de l'agence ?
-3. **Un projet peut-il passer en « livré » tant que des réserves du PV ne
-   sont pas levées ?**
-   Je propose que oui : c'est le sens d'une réception avec réserves, la
-   garantie court dès la date du PV, et les réserves restent suivies comme
-   tickets. Sinon, « livré » attendrait la clôture du PV.
-4. **Le contrôle des étapes doit-il s'appliquer aussi aux projets déjà en
-   cours le jour de la mise en service ?**
-   Je propose que oui, avec dérogation au cas par cas. L'autre voie est de ne
-   contrôler que les projets créés après la 1.7.
-5. **Un projet dont la case « données personnelles » n'est pas renseignée
-   peut-il passer en production ?**
-   Je propose que non : cela force la question dès le cadrage.
-6. **L'équipe peut-elle ouvrir le devis, le contrat et la cession de droits,
-   ou seulement voir où ils en sont ?**
-   Je propose qu'elle voie seulement leur état, au nom de D1. Le contrat et
-   la cession contiennent-ils des montants chez Plugiit ?
-7. **Tout compte du portail peut-il engager le client sur un devis ou un
-   avenant, ou faut-il désigner des signataires par compte ?**
-   Je propose que tout compte puisse l'engager, à condition que les CGV le
-   disent.
-8. **Quand un avenant est accepté, que doivent devenir le budget et
-   l'échéance du projet ?**
-   Je propose que l'admin applique en un clic les heures et les jours de
-   l'avenant (avec un champ d'heures facultatif sur l'avenant). Les autres
-   voies : appliquer automatiquement, ou ne rien changer.
-9. **Les valeurs par défaut correspondent-elles aux CGV de l'agence :
-   relances à J+5 et J+10, recette tacite à J+15, garantie de 3 mois ?**
+Tranchées par Maxence le 27 novembre 2026.
+
+| # | Question | Décision |
+|---|---|---|
+| 1 | Quand un client demande l'effacement de ses données, faut-il effacer aussi ses devis acceptés, ses PV et leurs accusés ? | Non. L'effacement est refusé pendant la conservation ; l'admin peut forcer avec un motif (§ 7) |
+| 2 | Combien de temps garder ces preuves ? | 6 ans après l'accusé, puis anonymisation par la purge probatoire (§ 5) |
+| 3 | Un projet peut-il passer en « livré » tant que des réserves ne sont pas levées ? | Non. « Livré » attend la clôture du PV (§ 2) |
+| 4 | Le contrôle s'applique-t-il aux projets déjà en cours ? | Oui, à tous, avec dérogation au cas par cas |
+| 5 | Un projet sans réponse sur les données personnelles peut-il passer en production ? | Non, la réponse est exigée |
+| 6 | L'équipe peut-elle ouvrir le devis, le contrat et la cession de droits ? | Non, elle voit seulement leur état : les trois portent des montants |
+| 7 | Tout compte du portail peut-il engager le client ? | Oui, sans drapeau « signataire » |
+| 8 | Que deviennent le budget et l'échéance quand un avenant est accepté ? | L'admin les reporte en un clic (§ 1.4) |
+| 9 | Les valeurs par défaut conviennent-elles ? | Oui : relances à J+5 et J+10, recette tacite à J+15, garantie de 3 mois |
+
+### Préalables côté agence, hors code
+
+Les conditions générales de l'agence doivent porter, avant la mise en
+service :
+
+- la convention de preuve : l'acceptation depuis le portail vaut signature ;
+- la clause de recette tacite, avec les délais de la décision 9 ;
+- le fait que tout compte du portail ouvert par le client l'engage
+  (décision 7) ;
+- les conditions de la cession de droits.
+
+La durée de conservation de 6 ans est à faire confirmer par le conseil de
+l'agence.
