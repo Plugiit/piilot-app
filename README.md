@@ -702,6 +702,7 @@ que de la laisser répondre 500 à la première requête.
 | `DELIVERABLE_REMINDER_AFTER` | `72h` | Un livrable sans réponse du client est relancé par e-mail, une fois, au-delà de ce délai (SMTP requis). `0` pour ne jamais relancer |
 | `GIT_WEBHOOK_SECRET` | *(vide)* | Secret des webhooks GitHub/GitLab. Vide : Piilot en tire un, visible dans *Paramètres > Dépôts Git*. Renseigné : c'est lui, et l'écran ne permet plus de le changer |
 | `AUDIT_RETENTION` | `8760h` | Durée de conservation du journal d'audit (un an) |
+| `EVIDENCE_RETENTION` | `52560h` | Conservation des preuves des documents de projet (six ans) : en deçà, un client qui a accepté des documents ne s'efface pas sans motif ; au-delà, les accusés perdent l'identité de qui les a donnés. `0` : rien n'est conservé ni purgé. Voir [la conception](docs/documents-de-projet.md) |
 | `APP_TIMEZONE` | `Europe/Paris` | Fuseau de l'agence, au format IANA (`America/Montreal`, `Africa/Casablanca`…) : il fixe « aujourd'hui », les semaines et les mois des agrégats, les dates des e-mails et des exports. Un fuseau inconnu empêche le démarrage |
 | `INBOUND_ADDRESS` | *(vide)* | Adresse de support des tickets par e-mail. Vide : elle se règle dans *Paramètres > E-mails entrants* |
 | `INBOUND_IMAP_HOST` / `INBOUND_IMAP_PORT` / `INBOUND_IMAP_SECURITY` | *(vide)* / `993` / `tls` | Boîte relevée chaque minute. Renseignées, elles priment sur l'écran ; `none` seulement pour un serveur de test local |

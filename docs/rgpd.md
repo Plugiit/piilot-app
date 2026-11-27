@@ -39,6 +39,12 @@ Supprimer un client dans le CRM est une suppression **logique** : il disparaît 
 - Traces d'import (clés de correspondance et lignes de rapport) qui désignent ces éléments.
 - Archives d'export RGPD dont le client est le sujet.
 
+### Client qui a accepté des documents
+
+Un client dont un accusé (lecture ou acceptation d'un document de projet) date de moins de `EVIDENCE_RETENTION` est **sous conservation** : la demande d'effacement est refusée (`409 EVIDENCE_RETAINED`, avec la date de fin de conservation dans `details.retained_until`). Proposez-lui l'export, qui contient ces pièces.
+
+Un administrateur peut forcer l'effacement avec un motif écrit (`evidence_override_reason`, au moins 10 caractères), gardé avec la demande et inscrit au journal d'audit. L'exécution retire alors aussi les documents, leurs versions, leurs fichiers et les accusés.
+
 ## Ce qui est conservé, et pourquoi
 
 | Donnée | Raison |
@@ -46,6 +52,7 @@ Supprimer un client dans le CRM est une suppression **logique** : il disparaît 
 | **Temps saisi par un compte effacé** | Donnée de gestion et de facturation des projets ; il n'est plus rattaché à une personne identifiable |
 | **Ligne de l'utilisateur anonymisé** | Nécessaire à l'intégrité des références (tâches, tickets, livrables y pointent) ; elle ne contient plus aucune donnée personnelle |
 | **Journal d'audit** | Intérêt légitime de sécurité. `actor_email` y est figé à l'écriture et **n'est pas effacé** ; il disparaît à l'expiration de `AUDIT_RETENTION` (365 jours par défaut). L'exécution d'un effacement y laisse une ligne `rgpd.erasure_executed` qui ne porte que des identifiants et des compteurs, aucun nom |
+| **Preuves des documents de projet** | Les documents acceptés (devis, cahier des charges, DPA…), leurs versions publiées et les accusés du client servent à la constatation et à la défense des droits de l'agence (art. 17-3-e). Un accusé garde l'adresse, le nom, l'adresse IP et l'agent figés de qui l'a donné, même quand le compte est anonymisé. Au-delà de `EVIDENCE_RETENTION` (six ans), une tâche quotidienne vide ces quatre champs ; l'empreinte, la date, la décision et la phrase validée restent |
 | **Historique des effacements et des exports** | Preuve que la demande a été traitée : sujet (type et identifiant), dates, compteurs. Le libellé devient « Supprimé » |
 | **Texte libre saisi par l'équipe** | Commentaires de tâches, descriptions, notes de ticket : ils restent attachés à l'élément. Ils peuvent citer une personne par son nom ; pensez à les relire si la demande l'exige |
 
@@ -70,6 +77,7 @@ Un fichier déposé dans l'import contient des données personnelles (clients, c
 | `RGPD_EXPORT_TTL` | 168 h | Durée de vie d'une archive d'export prête |
 | `IMPORT_FILE_TTL` | 168 h | Durée de garde d'un fichier d'import CSV non lancé (voir ci-dessous) |
 | `AUDIT_RETENTION` | 365 jours | Durée du journal d'audit |
+| `EVIDENCE_RETENTION` | 6 ans | Conservation des preuves des documents de projet (voir plus haut) |
 | `BACKUP_KEEP_*` | 7 / 4 / 3 | Sauvegardes quotidiennes / hebdomadaires / mensuelles |
 
 ## Sauvegardes : rejouer les effacements après une restauration

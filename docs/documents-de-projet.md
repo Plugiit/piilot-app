@@ -652,7 +652,7 @@ projet a déjà fait pour tous ses invariants inter-tables.
 |---|---|:-:|:-:|:-:|
 | `documents.read` | Consulter les documents de projet | ✓ | ✓ | ✓ (ses projets, publiés seulement) |
 | `documents.write` | Déposer et publier des documents, émettre PV et avenants | ✓ | ✓ | — |
-| `documents.acknowledge` | Accuser réception, signer un PV, répondre à un avenant | — | — | ✓ |
+| `documents.acknowledge` | Accuser réception, signer un PV, répondre à un avenant | ✓ (sans effet) | — | ✓ |
 | `documents.manage` | Régler la recette, passer outre une étape, exporter le dossier de preuve | ✓ | — | — |
 
 Et la permission existante **`budgets.read`** (admin), qui porte D1 :
@@ -663,9 +663,11 @@ Et la permission existante **`budgets.read`** (admin), qui porte D1 :
   contenu chiffré (décision 6) ;
 - lire `hours_added` d'un avenant, et reporter un avenant sur le projet.
 
-`documents.acknowledge` n'est accordée qu'au rôle client. Ses routes vivent
-de toute façon sous `/client`, derrière `RequireRole("client")`. Un admin ne
-peut donc pas accepter pour le client, même en se l'attribuant.
+`documents.acknowledge` est accordée au rôle client, et à `admin` comme
+toutes les permissions (c'est la règle de l'écran des rôles). Elle n'a d'effet
+que sous `/client`, derrière `RequireRole("client")` : un compte de l'agence
+ne peut pas accepter à la place du client, même en se l'attribuant.
+`documents.manage` rejoint les permissions réservées à `admin` (`adminOnly`).
 
 ---
 
@@ -717,11 +719,11 @@ Chaque requête part du client de l'appelant, dans le SQL :
 
 | Écran | Route | Permission | Ce qu'elle rend ou fait |
 |---|---|---|---|
-| **Tableau de bord** | `GET /client/dashboard` | `projects.read` | Ajoute `actions_pending` (agrégat) et les 5 prochaines actions |
-| **Fiche projet, onglet Documents** | `GET /client/projects/:id/documents?page=` | `documents.read` | Documents publiés avec leur état pour le client, PV émis, avenants émis |
+| **Tableau de bord** | `GET /client/dashboard` | `projects.read` | Les documents qui attendent un geste rejoignent les actions requises (`kind: document`) |
+| **Fiche projet, onglet Documents** | `GET /client/projects/:id` | `projects.read` | La page sert déjà l'onglet Documents (fichiers partagés) : elle porte aussi `documents` (publiés, 100 au plus) et `documents_pending`. Un endpoint par vue : pas de route à part. Les PV et avenants s'y ajouteront |
 | **Document** `/client/documents/$id` | `GET /client/documents/:id` | `documents.read` | Version courante, versions publiées antérieures, accusés de la version courante (qui, quand), phrases à afficher |
 | | `GET /client/document-versions/:id/file` | `documents.read` | Le PDF (inscrit au journal, comme `/client/files/:id`) |
-| | `POST /client/document-versions/:id/acknowledgements` `{decision, sha256}` | `documents.acknowledge` | 201 ; 409 `VERSION_CHANGED` si la version n'est plus la courante ou si l'empreinte diffère ; idempotent par compte |
+| | `POST /client/document-versions/:id/acknowledgements` `{decision, sha256}` | `documents.acknowledge` | 201 à la création, 200 quand l'accusé existait déjà (idempotent par compte) ; 409 `VERSION_CHANGED` si la version n'est plus la courante ou si l'empreinte diffère |
 | **PV** `/client/recettes/$id` | `GET /client/acceptance-reports/:id` | `documents.read` | Contenu, livrables avec lien, échéance de la recette tacite, phrases |
 | | `POST /client/acceptance-reports/:id/decision` `{outcome, reservations[], reason, sha256}` | `documents.acknowledge` | Accusé, réserves et tickets dans une seule transaction |
 | **Avenant** `/client/avenants/$id` | `GET /client/amendments/:id` | `documents.read` | Avenant chiffré, ticket d'origine |
@@ -843,13 +845,27 @@ combien de temps, et le refus d'effacement.
 - **Portail** : filtre sur le client de l'appelant dans chaque requête SQL,
   sans exception. Un identifiant d'un autre client rend 404, pas 403.
 - **Accusés** : rôle client, permission, version courante, empreinte
-  identique, projet non interne. L'IP vient de la même source que le journal
-  d'audit (proxys de confiance).
+  identique, projet non interne. Le portail renvoie aussi la phrase affichée :
+  si le titre ou le nom du client a changé entre l'affichage et le clic, la
+  phrase composée par le serveur diffère et la réponse est 409. L'IP vient de
+  la même source que le journal d'audit (proxys de confiance) : derrière un
+  proxy qui ajoute à un `X-Forwarded-For` fourni par le client, elle ne serait
+  pas fiable, ce qui dépend du déploiement.
+- **Réaffectation** : un projet qui porte un document publié ou un accusé ne
+  change pas de client (déclencheur, 409 `PROJECT_CLIENT_LOCKED`). Sinon, le
+  nouveau client lirait les pièces et les accusés de l'ancien.
+- **Nom de fichier** : sans chemin, sans caractère de contrôle ni de format
+  Unicode, et toujours terminé par `.pdf`.
 - **Montants** : retirés de la réponse côté serveur, jamais seulement masqués
   à l'écran.
 - **Immutabilité** : gardes sur les versions publiées, les PV et avenants
-  émis, les accusés. Sortie unique : `piilot.evidence_purge`, posé par le
-  seul effacement RGPD.
+  émis, les accusés. Les dates de lecture et d'acceptation ne s'écrivent que
+  depuis le déclencheur des accusés ; la version courante est toujours une
+  version publiée du même document ; un accusé porte le projet et l'empreinte
+  de sa version, vérifiés à l'insertion. Sortie unique :
+  `piilot.evidence_purge`, posé par l'effacement RGPD et la purge probatoire.
+  L'effacement revérifie la conservation à son exécution, pour un accusé
+  arrivé pendant le délai de rétractation.
 - Pas de nouvelle surface publique : aucune route sous `/public`, et aucun
   outil d'écriture côté connecteur Claude (D14).
 
