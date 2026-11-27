@@ -139,6 +139,7 @@ type Querier interface {
 	// le debut du mois ou en cours : quelques lignes par site, jamais
 	// l'historique.
 	CountPortalMonthIncidents(ctx context.Context, arg CountPortalMonthIncidentsParams) ([]CountPortalMonthIncidentsRow, error)
+	CountProjectDocuments(ctx context.Context, projectID uuid.UUID) (int64, error)
 	CountProjectDomains(ctx context.Context, projectID uuid.UUID) (int32, error)
 	CountProjectTemplates(ctx context.Context) (int64, error)
 	CountProjects(ctx context.Context, arg CountProjectsParams) (int64, error)
@@ -198,6 +199,8 @@ type Querier interface {
 	// Le livrable nait sans version : c'est la soumission qui lui en donne une.
 	CreateDeliverable(ctx context.Context, arg CreateDeliverableParams) (uuid.UUID, error)
 	CreateDeliverableVersion(ctx context.Context, arg CreateDeliverableVersionParams) (uuid.UUID, error)
+	// Un brouillon : ni numero ni date de publication.
+	CreateDocumentVersion(ctx context.Context, arg CreateDocumentVersionParams) (uuid.UUID, error)
 	CreateImport(ctx context.Context, arg CreateImportParams) (Import, error)
 	// Creation par l'import CSV : l'identite complete, plus l'etape du pipeline
 	// et le site, que l'ecran de creation ne demande pas.
@@ -217,6 +220,7 @@ type Querier interface {
 	CreateOAuthToken(ctx context.Context, arg CreateOAuthTokenParams) error
 	CreatePasswordReset(ctx context.Context, arg CreatePasswordResetParams) (PasswordReset, error)
 	CreateProject(ctx context.Context, arg CreateProjectParams) (Project, error)
+	CreateProjectDocument(ctx context.Context, arg CreateProjectDocumentParams) (uuid.UUID, error)
 	CreateProjectFile(ctx context.Context, arg CreateProjectFileParams) (Attachment, error)
 	CreateProjectTemplate(ctx context.Context, arg CreateProjectTemplateParams) (ProjectTemplate, error)
 	// Le jeton n'est jamais stocke en clair : seul son empreinte SHA-256 entre en
@@ -267,6 +271,10 @@ type Querier interface {
 	DeleteDiscordLinkByDiscordID(ctx context.Context, discordUserID string) error
 	DeleteDiscordLinkByUser(ctx context.Context, userID uuid.UUID) (string, error)
 	DeleteDiscordLinkCodes(ctx context.Context, userID uuid.UUID) error
+	// Les brouillons d'un document, et la cle de leur fichier a retirer du disque.
+	DeleteDocumentDrafts(ctx context.Context, documentID uuid.UUID) ([]string, error)
+	// Un brouillon seulement ; rend la cle du fichier a retirer du disque.
+	DeleteDraftVersion(ctx context.Context, id uuid.UUID) (string, error)
 	DeleteExpiredOAuthCodes(ctx context.Context) (int64, error)
 	DeleteExpiredOAuthRequests(ctx context.Context) (int64, error)
 	// Un jour de marge : un jeton de renouvellement servi reste reconnaissable
@@ -329,6 +337,9 @@ type Querier interface {
 	EraseCountTimeEntriesOfUser(ctx context.Context, userID uuid.UUID) (int64, error)
 	EraseDeleteAssignments(ctx context.Context, userID uuid.UUID) (int64, error)
 	EraseDeleteClient(ctx context.Context, id uuid.UUID) (int64, error)
+	// Avant les projets : les accuses n'ont pas de cascade. A lancer dans une
+	// transaction qui declare piilot.evidence_purge.
+	EraseDeleteClientAcknowledgements(ctx context.Context, clientID uuid.UUID) (int64, error)
 	EraseDeleteClientContacts(ctx context.Context, clientID *uuid.UUID) (int64, error)
 	// Cles d'import et lignes de rapport qui designent le client, ses contacts,
 	// ses projets ou leur temps (le libelle d'une ligne peut contenir un nom).
@@ -410,6 +421,8 @@ type Querier interface {
 	FinishRgpdExport(ctx context.Context, arg FinishRgpdExportParams) (int64, error)
 	FinishSiteUpdateRun(ctx context.Context, arg FinishSiteUpdateRunParams) (int64, error)
 	FinishUpdateRequest(ctx context.Context, arg FinishUpdateRequestParams) error
+	// L'identite figee dans l'accuse : telle qu'elle est au moment du geste.
+	GetAcknowledgingUser(ctx context.Context, id uuid.UUID) (GetAcknowledgingUserRow, error)
 	// Question posee par la garde a chaque appel du bot : lecture par index unique.
 	GetActiveBotKeyByHash(ctx context.Context, keyHash []byte) (GetActiveBotKeyByHashRow, error)
 	// Une liaison n'existe pour le bot que si son compte est actif.
@@ -477,6 +490,8 @@ type Querier interface {
 	// lignes sont verrouillees : une reactivation concurrente de ce compte attend
 	// de voir si la liaison lui reste.
 	GetDiscordLinkOwner(ctx context.Context, discordUserID string) (GetDiscordLinkOwnerRow, error)
+	// Une version et ce qu'il faut savoir de son document pour la servir.
+	GetDocumentVersion(ctx context.Context, id uuid.UUID) (GetDocumentVersionRow, error)
 	GetGitWebhook(ctx context.Context) (GetGitWebhookRow, error)
 	GetImport(ctx context.Context, id uuid.UUID) (Import, error)
 	GetImportKey(ctx context.Context, arg GetImportKeyParams) (ImportKey, error)
@@ -515,6 +530,17 @@ type Querier interface {
 	// Le client d'un projet choisi au tri. Un projet interne n'en a pas a qui
 	// repondre : il est refuse.
 	GetProjectClientForTriage(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
+	// Un document, son projet et son client, pour le panneau.
+	GetProjectDocument(ctx context.Context, id uuid.UUID) (GetProjectDocumentRow, error)
+	// Documents de projet : les PDF rediges ailleurs, leurs versions et les
+	// accuses du client. Voir docs/documents-de-projet.md.
+	//
+	// L'etat d'un document n'est pas une colonne : brouillon tant qu'aucune
+	// version n'est publiee, puis lu ou accepte selon les horodatages de sa
+	// version courante, tenus par declencheur depuis les accuses.
+	// Le projet qui recoit un document : il doit exister, et son client sert a
+	// prevenir les comptes du portail.
+	GetProjectForDocuments(ctx context.Context, id uuid.UUID) (GetProjectForDocumentsRow, error)
 	GetProjectGitSync(ctx context.Context, projectID uuid.UUID) (ProjectGitSync, error)
 	GetProjectPlanForMonth(ctx context.Context, arg GetProjectPlanForMonthParams) (GetProjectPlanForMonthRow, error)
 	GetProjectRepoURL(ctx context.Context, id uuid.UUID) (string, error)
@@ -584,6 +610,8 @@ type Querier interface {
 	GrantRolePermission(ctx context.Context, arg GrantRolePermissionParams) error
 	HasActiveBotKey(ctx context.Context) (bool, error)
 	InboundStats(ctx context.Context) (InboundStatsRow, error)
+	// Rien quand l'accuse existe deja : un second clic rend le premier.
+	InsertAcknowledgement(ctx context.Context, arg InsertAcknowledgementParams) (InsertAcknowledgementRow, error)
 	InsertAnalyticsSnapshot(ctx context.Context, arg InsertAnalyticsSnapshotParams) error
 	// Journal d'audit : en ajout seul. Ni UPDATE ni DELETE ici, sauf la purge de
 	// retention, que le declencheur n'admet que declaree.
@@ -622,6 +650,9 @@ type Querier interface {
 	// La derniere alerte, et ce qu'elle disait : on ne repete pas une situation
 	// inchangee plus d'une fois par jour.
 	LastReportAttention(ctx context.Context) (LastReportAttentionRow, error)
+	// Le dernier accuse d'un client : la preuve la plus recente fixe la fin de
+	// la conservation. Aucune ligne quand il n'y en a pas.
+	LatestClientEvidence(ctx context.Context, clientID uuid.UUID) (time.Time, error)
 	LinkPullRequestToTask(ctx context.Context, arg LinkPullRequestToTaskParams) error
 	LinkPullRequestToTicket(ctx context.Context, arg LinkPullRequestToTicketParams) error
 	// Ecran « Comptes » : les comptes de l'agence et du portail, avec le client
@@ -733,6 +764,14 @@ type Querier interface {
 	// serait fausse des la seconde suivante.
 	ListDeliverables(ctx context.Context, arg ListDeliverablesParams) ([]ListDeliverablesRow, error)
 	ListDeploymentsOfProject(ctx context.Context, arg ListDeploymentsOfProjectParams) ([]Deployment, error)
+	// Les accuses des versions d'un document, dans l'ordre ou ils ont ete donnes.
+	ListDocumentAcknowledgements(ctx context.Context, documentID uuid.UUID) ([]ListDocumentAcknowledgementsRow, error)
+	// Qui prevenir quand le client accepte un document : les administrateurs,
+	// l'equipe du projet et la personne qui a publie la version.
+	ListDocumentNotificationRecipients(ctx context.Context, arg ListDocumentNotificationRecipientsParams) ([]uuid.UUID, error)
+	// Les versions d'un document, brouillon compris, de la plus recente a la plus
+	// ancienne.
+	ListDocumentVersions(ctx context.Context, documentID uuid.UUID) ([]ListDocumentVersionsRow, error)
 	ListDomainsExpiring(ctx context.Context, now time.Time) ([]ListDomainsExpiringRow, error)
 	// Un releve qui ne reussit plus : sans lui, une expiration passerait en silence.
 	ListDomainsFailing(ctx context.Context, now time.Time) ([]ListDomainsFailingRow, error)
@@ -741,6 +780,11 @@ type Querier interface {
 	// Les brouillons du mois dont les donnees datent : une intervention saisie en
 	// retard, ou l'audience arrivee depuis, doit y entrer sans geste de personne.
 	ListDraftsToRefresh(ctx context.Context, arg ListDraftsToRefreshParams) ([]uuid.UUID, error)
+	ListEvidenceAcknowledgements(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceAcknowledgementsRow, error)
+	// Dossier de preuve.
+	// Les versions publiees d'un projet, avec leur document : ce que le dossier
+	// de preuve archive.
+	ListEvidenceVersions(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceVersionsRow, error)
 	// Fichiers d'import gardes sans usage : deposes jamais lances, ou simulations
 	// terminees jamais confirmees. Ils contiennent des donnees personnelles.
 	ListExpiredImportFiles(ctx context.Context, arg ListExpiredImportFilesParams) ([]ListExpiredImportFilesRow, error)
@@ -870,6 +914,9 @@ type Querier interface {
 	// Les applications d'un projet, avec ce que la releve en sait. Une application
 	// que la releve n'a jamais vue garde son uuid pour seul nom.
 	ListProjectCoolifyApplications(ctx context.Context, projectID uuid.UUID) ([]ListProjectCoolifyApplicationsRow, error)
+	// L'onglet Documents d'un projet : chaque document, sa version courante, qui
+	// l'a acceptee, et s'il attend un brouillon. Les plus recents d'abord.
+	ListProjectDocuments(ctx context.Context, arg ListProjectDocumentsParams) ([]ListProjectDocumentsRow, error)
 	ListProjectDomains(ctx context.Context, projectID uuid.UUID) ([]ProjectDomain, error)
 	// Pieces jointes d'un projet, la derniere deposee en premier.
 	ListProjectFiles(ctx context.Context, projectID *uuid.UUID) ([]Attachment, error)
@@ -1139,11 +1186,17 @@ type Querier interface {
 	// concurrents du meme membre pour deux comptes se croisent sur l'index unique
 	// et le compteur, et Postgres en tue un.
 	LockDiscordMember(ctx context.Context, discordUserID string) error
+	// Verrou du document le temps de l'accuse : une nouvelle version publiee au
+	// meme moment attend, et l'accuse porte sur ce qui etait courant.
+	LockDocumentForAck(ctx context.Context, id uuid.UUID) (LockDocumentForAckRow, error)
 	LockInboundEmail(ctx context.Context, id uuid.UUID) (InboundEmail, error)
 	// Verrouille le jeton le temps de le remplacer : deux renouvellements
 	// simultanes passent l'un apres l'autre, et le second voit le jeton servi.
 	// Les delais se comparent a l'horloge de la base, celle qui les a dates.
 	LockOAuthRefreshToken(ctx context.Context, tokenHash []byte) (LockOAuthRefreshTokenRow, error)
+	// Verrou du document le temps d'un geste : numeroter une version et la rendre
+	// courante ne se font pas en deux transactions concurrentes.
+	LockProjectDocument(ctx context.Context, id uuid.UUID) (LockProjectDocumentRow, error)
 	// Une adresse abandonnee pendant la relance ne doit pas etre effacee sans
 	// avoir ete relancee.
 	LockReportUndelivered(ctx context.Context, id uuid.UUID) ([]string, error)
@@ -1204,6 +1257,8 @@ type Querier interface {
 	MoveTask(ctx context.Context, arg MoveTaskParams) (Task, error)
 	// Le numero suivant, sous le verrou pose juste avant.
 	NextDeliverableVersionNumero(ctx context.Context, deliverableID uuid.UUID) (int32, error)
+	// A appeler sous le verrou du document.
+	NextDocumentVersionNumero(ctx context.Context, documentID uuid.UUID) (int32, error)
 	// Ce que la releve a remarque sans echouer, et la version qu'elle a lue.
 	NoteAnalyticsCheck(ctx context.Context, arg NoteAnalyticsCheckParams) error
 	// Repli quand le webhook se tait : un site hors ligne sans incident ouvert
@@ -1230,6 +1285,10 @@ type Querier interface {
 	PortalCountTickets(ctx context.Context, arg PortalCountTicketsParams) (int64, error)
 	// Un livrable soumis d'un projet du client de l'appelant.
 	PortalGetDeliverable(ctx context.Context, arg PortalGetDeliverableParams) (PortalGetDeliverableRow, error)
+	// Un document publie d'un projet du client de l'appelant.
+	PortalGetDocument(ctx context.Context, arg PortalGetDocumentParams) (PortalGetDocumentRow, error)
+	// Une version publiee d'un document du client de l'appelant.
+	PortalGetDocumentVersion(ctx context.Context, arg PortalGetDocumentVersionParams) (PortalGetDocumentVersionRow, error)
 	// Un fichier que l'appelant peut telecharger : partage sur un de ses projets,
 	// porte par une version d'un de ses livrables, ou joint a un de ses tickets.
 	PortalGetFile(ctx context.Context, arg PortalGetFileParams) (Attachment, error)
@@ -1243,6 +1302,18 @@ type Querier interface {
 	// Les livrables soumis d'un projet. Un brouillon — rien encore de depose —
 	// ne regarde pas le client.
 	PortalListDeliverables(ctx context.Context, projectID uuid.UUID) ([]PortalListDeliverablesRow, error)
+	// Qui, chez le client, a accuse quoi sur les versions d'un document.
+	PortalListDocumentAcknowledgements(ctx context.Context, documentID uuid.UUID) ([]PortalListDocumentAcknowledgementsRow, error)
+	// Les versions publiees d'un document, la courante en tete.
+	PortalListDocumentVersions(ctx context.Context, documentID uuid.UUID) ([]PortalListDocumentVersionsRow, error)
+	// Portail.
+	//
+	// Comme toutes les requetes du portail, chacune part de l'appelant : son
+	// compte, son role client, son client. Un brouillon, un document supprime ou
+	// un projet interne n'existent pas pour lui.
+	// Les documents publies d'un projet, deja verifie comme etant celui de
+	// l'appelant.
+	PortalListProjectDocuments(ctx context.Context, projectID uuid.UUID) ([]PortalListProjectDocumentsRow, error)
 	// Les interlocuteurs d'un projet : le charge de compte du client, puis les
 	// membres de l'equipe du projet. Jamais un compte du portail, jamais un
 	// compte ferme. Le telephone et le lien de rendez-vous sont ceux que chacun
@@ -1279,6 +1350,9 @@ type Querier interface {
 	// Les livrables qui attendent la reponse du client, du plus ancien au plus
 	// recent : les actions requises.
 	PortalPendingDeliverables(ctx context.Context, clientID uuid.UUID) ([]PortalPendingDeliverablesRow, error)
+	// Les documents qui attendent le geste prevu du client (lecture ou
+	// acceptation), du plus ancien au plus recent : des actions requises.
+	PortalPendingDocuments(ctx context.Context, clientID uuid.UUID) ([]PortalPendingDocumentsRow, error)
 	// La page « Maintenance » du portail existe : le projet est sous formule, ou
 	// il a des interventions visibles.
 	PortalProjectHasMaintenance(ctx context.Context, projectID uuid.UUID) (bool, error)
@@ -1311,6 +1385,12 @@ type Querier interface {
 	// Le journal n'a pas a remonter plus loin que la retention la plus longue.
 	PruneBackupRows(ctx context.Context) error
 	PruneSiteBackupRuns(ctx context.Context, before time.Time) error
+	PublishDocumentVersion(ctx context.Context, arg PublishDocumentVersionParams) (int64, error)
+	// Conservation.
+	// Au-dela de la duree de conservation, l'accuse garde ce qu'il prouve
+	// (empreinte, date, decision) et perd ce qui identifie la personne. A lancer
+	// dans une transaction qui declare piilot.evidence_purge.
+	PurgeAcknowledgementIdentities(ctx context.Context, cutoff time.Time) (int64, error)
 	// Les periodes personnalisees que personne ne regarde plus.
 	PurgeAnalyticsCache(ctx context.Context, before time.Time) error
 	PurgeAnalyticsRequests(ctx context.Context, before *time.Time) error
@@ -1410,6 +1490,8 @@ type Querier interface {
 	RevokeRefreshToken(ctx context.Context, id uuid.UUID) error
 	// Depuis Mon compte : seulement une autorisation de ce compte.
 	RevokeUserOAuthGrant(ctx context.Context, arg RevokeUserOAuthGrantParams) (RevokeUserOAuthGrantRow, error)
+	// Client : les accuses donnes sur ses projets.
+	RgpdClientAcknowledgements(ctx context.Context, arg RgpdClientAcknowledgementsParams) ([]RgpdClientAcknowledgementsRow, error)
 	// Client : la liste des fichiers de ses projets, de leurs taches et de leurs tickets.
 	RgpdClientAttachments(ctx context.Context, arg RgpdClientAttachmentsParams) ([]RgpdClientAttachmentsRow, error)
 	// Client : ses contacts.
@@ -1418,8 +1500,12 @@ type Querier interface {
 	RgpdClientDeliverableVersions(ctx context.Context, arg RgpdClientDeliverableVersionsParams) ([]RgpdClientDeliverableVersionsRow, error)
 	// Client : les livrables de ses projets.
 	RgpdClientDeliverables(ctx context.Context, arg RgpdClientDeliverablesParams) ([]RgpdClientDeliverablesRow, error)
+	// Client : les versions de ces documents, empreinte comprise.
+	RgpdClientDocumentVersions(ctx context.Context, arg RgpdClientDocumentVersionsParams) ([]RgpdClientDocumentVersionsRow, error)
+	// Client : les documents de ses projets.
+	RgpdClientDocuments(ctx context.Context, arg RgpdClientDocumentsParams) ([]RgpdClientDocumentsRow, error)
 	// Client : TOUS les fichiers du client (pieces jointes des projets, des taches
-	// et des tickets, plus le logo de chaque projet). Source unique : l'archive
+	// et des tickets, logo de chaque projet, versions des documents de projet). Source unique : l'archive
 	// d'export les ajoute, et l'effacement releve ses cles ici pour les supprimer.
 	RgpdClientFiles(ctx context.Context, arg RgpdClientFilesParams) ([]RgpdClientFilesRow, error)
 	// Client : les e-mails recus (metadonnees, sans le message brut).
@@ -1445,6 +1531,8 @@ type Querier interface {
 	RgpdClientTickets(ctx context.Context, arg RgpdClientTicketsParams) ([]RgpdClientTicketsRow, error)
 	// Client : le temps passe sur ses projets.
 	RgpdClientTimeEntries(ctx context.Context, arg RgpdClientTimeEntriesParams) ([]RgpdClientTimeEntriesRow, error)
+	// Compte : les accuses qu'il a donnes.
+	RgpdUserAcknowledgements(ctx context.Context, arg RgpdUserAcknowledgementsParams) ([]RgpdUserAcknowledgementsRow, error)
 	// Compte : la liste des fichiers qu'il a deposes.
 	RgpdUserAttachments(ctx context.Context, arg RgpdUserAttachmentsParams) ([]RgpdUserAttachmentsRow, error)
 	// Compte : les lignes du journal d'audit dont il est l'acteur.
@@ -1514,6 +1602,9 @@ type Querier interface {
 	// projet ne rattache rien.
 	SetDeliverableMilestone(ctx context.Context, arg SetDeliverableMilestoneParams) (int64, error)
 	SetDomainAlertDays(ctx context.Context, arg SetDomainAlertDaysParams) error
+	// Declare, pour la seule transaction en cours, que les gardes des preuves
+	// peuvent laisser passer une suppression ou une anonymisation.
+	SetEvidencePurge(ctx context.Context) error
 	SetGitWebhookSecret(ctx context.Context, secret string) error
 	SetInboundWebhookSecret(ctx context.Context, secret string) error
 	// Designe le contact principal. `NULL` le retire.
@@ -1522,6 +1613,7 @@ type Querier interface {
 	// refuse deja le contact d'un autre client, mais elle rendrait une erreur de
 	// contrainte la ou un zero ligne touchee se traduit en « introuvable ».
 	SetPrimaryContact(ctx context.Context, arg SetPrimaryContactParams) error
+	SetProjectDocumentCurrentVersion(ctx context.Context, arg SetProjectDocumentCurrentVersionParams) error
 	// Pose ou retire le logo. Nul retire.
 	SetProjectLogo(ctx context.Context, arg SetProjectLogoParams) (Project, error)
 	// Remplace les services d'un projet par la liste fournie.
@@ -1562,6 +1654,9 @@ type Querier interface {
 	// la meme facon.
 	SoftDeleteContactsOfClient(ctx context.Context, clientID *uuid.UUID) error
 	SoftDeleteProject(ctx context.Context, id uuid.UUID) error
+	// Seulement un brouillon : un document publie, le declencheur le refuserait
+	// de toute facon, mais la requete ne le tente meme pas.
+	SoftDeleteProjectDocument(ctx context.Context, id uuid.UUID) (int64, error)
 	SoftDeleteTask(ctx context.Context, id uuid.UUID) error
 	SoftDeleteTaskComment(ctx context.Context, arg SoftDeleteTaskCommentParams) error
 	// L'updater prend la demande en attente et la passe en cours, d'un seul
@@ -1657,6 +1752,7 @@ type Querier interface {
 	// COALESCE sur un parametre nullable dit exactement cela, et evite d'ecrire
 	// une requete par champ modifiable.
 	UpdateProject(ctx context.Context, arg UpdateProjectParams) (Project, error)
+	UpdateProjectDocument(ctx context.Context, arg UpdateProjectDocumentParams) (uuid.UUID, error)
 	UpdateProjectTemplate(ctx context.Context, arg UpdateProjectTemplateParams) (ProjectTemplate, error)
 	UpdateReplyTemplate(ctx context.Context, arg UpdateReplyTemplateParams) (TicketReplyTemplate, error)
 	UpdateReportSettings(ctx context.Context, arg UpdateReportSettingsParams) (ReportSetting, error)

@@ -22,6 +22,7 @@ SELECT
     p.tasks_total,
     p.tasks_done,
     p.deliverables_pending,
+    p.client_actions_pending,
     p.logo_key,
     -- La jointure LATERAL rend des nuls quand il n'y a plus de jalon a venir :
     -- le titre devient vide plutot que nul, l'echeance reste nullable.
@@ -63,6 +64,7 @@ SELECT
     p.tasks_total,
     p.tasks_done,
     p.deliverables_pending,
+    p.client_actions_pending,
     p.logo_key,
     c.name AS client_name
 FROM users u

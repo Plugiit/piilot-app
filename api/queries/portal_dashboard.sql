@@ -73,6 +73,18 @@ WHERE p.client_id = sqlc.arg('client_id') AND d.deleted_at IS NULL
 ORDER BY v.submitted_at, d.id
 LIMIT 20;
 
+-- name: PortalPendingDocuments :many
+-- Les documents qui attendent le geste prevu du client (lecture ou
+-- acceptation), du plus ancien au plus recent : des actions requises.
+SELECT d.id, d.title, d.expects, v.published_at, p.id AS project_id, p.name AS project_name
+FROM project_documents d
+JOIN project_document_versions v ON v.id = d.current_version_id
+JOIN projects p ON p.id = d.project_id AND p.deleted_at IS NULL AND NOT p.is_internal
+WHERE p.client_id = sqlc.arg('client_id') AND d.deleted_at IS NULL
+  AND CASE d.expects WHEN 'acceptation' THEN v.accepted_at IS NULL ELSE v.first_read_at IS NULL END
+ORDER BY v.published_at, d.id
+LIMIT 20;
+
 -- name: PortalProjectTickets :many
 -- Les demandes visibles d'un projet du client, les plus recemment actives
 -- d'abord.
