@@ -22,6 +22,7 @@ type RgpdExportService interface {
 // RgpdErasureService est le contrat dont l'ecran des effacements a besoin.
 type RgpdErasureService interface {
 	Request(ctx context.Context, actor *uuid.UUID, subjectType string, subjectID uuid.UUID) (usecase.RgpdErasureItem, error)
+	RequestOverridingEvidence(ctx context.Context, actor *uuid.UUID, subjectType string, subjectID uuid.UUID, reason string) (usecase.RgpdErasureItem, error)
 	Cancel(ctx context.Context, actor *uuid.UUID, id uuid.UUID) (usecase.RgpdErasureItem, error)
 	List(ctx context.Context, filter usecase.RgpdErasureFilter, page int) (usecase.RgpdErasurePage, error)
 	DeletedClients(ctx context.Context, page int) (usecase.RgpdDeletedClientPage, error)
@@ -99,9 +100,17 @@ func (h *Rgpd) DownloadExport(c fiber.Ctx) error {
 	return c.SendStream(content, int(item.SizeBytes))
 }
 
+// requestRgpdErasure est le corps de POST /admin/rgpd/erasures.
+type requestRgpdErasure struct {
+	SubjectType string `json:"subject_type"`
+	SubjectID   string `json:"subject_id"`
+	// Motif d'un effacement force malgre des preuves sous conservation.
+	EvidenceOverrideReason string `json:"evidence_override_reason"`
+}
+
 // CreateErasure planifie un effacement : 201, l'execution a lieu a l'echeance.
 func (h *Rgpd) CreateErasure(c fiber.Ctx) error {
-	var req requestRgpdExport
+	var req requestRgpdErasure
 	if err := c.Bind().Body(&req); err != nil {
 		return domain.ErrValidation.WithCause(err)
 	}
@@ -111,7 +120,12 @@ func (h *Rgpd) CreateErasure(c fiber.Ctx) error {
 		return domain.ErrValidation.WithDetails(map[string]any{"subject_id": "Identifiant invalide"})
 	}
 
-	item, err := h.erasures.Request(c.Context(), actorOf(c), req.SubjectType, id)
+	var item usecase.RgpdErasureItem
+	if strings.TrimSpace(req.EvidenceOverrideReason) != "" {
+		item, err = h.erasures.RequestOverridingEvidence(c.Context(), actorOf(c), req.SubjectType, id, req.EvidenceOverrideReason)
+	} else {
+		item, err = h.erasures.Request(c.Context(), actorOf(c), req.SubjectType, id)
+	}
 	if err != nil {
 		return err
 	}

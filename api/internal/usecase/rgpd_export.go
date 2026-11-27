@@ -423,6 +423,9 @@ func (s *RgpdExportService) sectionsOf(subjectType string, id uuid.UUID) ([]rgpd
 			{"attachments", func(ctx context.Context, a uuid.UUID) ([]rgpdRow, error) {
 				return rowsOf(q.RgpdUserAttachments(ctx, db.RgpdUserAttachmentsParams{Subject: id, After: a, PageSize: n}))
 			}},
+			{"acknowledgements", func(ctx context.Context, a uuid.UUID) ([]rgpdRow, error) {
+				return rowsOf(q.RgpdUserAcknowledgements(ctx, db.RgpdUserAcknowledgementsParams{Subject: id, After: a, PageSize: n}))
+			}},
 			{"discord", s.discordSection(id)},
 		}
 		files := func(ctx context.Context, a uuid.UUID) ([]rgpdFile, error) {
@@ -486,6 +489,15 @@ func (s *RgpdExportService) sectionsOf(subjectType string, id uuid.UUID) ([]rgpd
 			}},
 			{"attachments", func(ctx context.Context, a uuid.UUID) ([]rgpdRow, error) {
 				return rowsOf(q.RgpdClientAttachments(ctx, db.RgpdClientAttachmentsParams{Subject: id, After: a, PageSize: n}))
+			}},
+			{"project_documents", func(ctx context.Context, a uuid.UUID) ([]rgpdRow, error) {
+				return rowsOf(q.RgpdClientDocuments(ctx, db.RgpdClientDocumentsParams{Subject: id, After: a, PageSize: n}))
+			}},
+			{"project_document_versions", func(ctx context.Context, a uuid.UUID) ([]rgpdRow, error) {
+				return rowsOf(q.RgpdClientDocumentVersions(ctx, db.RgpdClientDocumentVersionsParams{Subject: id, After: a, PageSize: n}))
+			}},
+			{"acknowledgements", func(ctx context.Context, a uuid.UUID) ([]rgpdRow, error) {
+				return rowsOf(q.RgpdClientAcknowledgements(ctx, db.RgpdClientAcknowledgementsParams{Subject: id, After: a, PageSize: n}))
 			}},
 		}
 		files := func(ctx context.Context, a uuid.UUID) ([]rgpdFile, error) {

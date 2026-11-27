@@ -39,6 +39,28 @@ func StartInboundMail(ctx context.Context, w InboundWorker, log *slog.Logger) {
 	})
 }
 
+// EvidencePurger est ce que la purge attend des documents de projet.
+type EvidencePurger interface {
+	PurgeEvidence(ctx context.Context) (int64, error)
+}
+
+// StartEvidencePurge retire chaque jour l'identite des accuses plus vieux
+// que la duree de conservation des preuves. Rien quand la duree est nulle.
+func StartEvidencePurge(ctx context.Context, p EvidencePurger, log *slog.Logger) {
+	go every(ctx, 24*time.Hour, func() {
+		purgeCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		n, err := p.PurgeEvidence(purgeCtx)
+		if err != nil {
+			log.Warn("purge des preuves", "error", err)
+			return
+		}
+		if n > 0 {
+			log.Info("accuses anonymises au terme de leur conservation", "lignes", n)
+		}
+	})
+}
+
 // AuditPurger est ce que la purge attend du journal d'audit.
 type AuditPurger interface {
 	Purge(ctx context.Context) (int64, error)

@@ -29,6 +29,8 @@ type PortalProject struct {
 	DueOn       *string   `json:"due_on"`
 	// Livrables qui attendent la reponse du client.
 	DeliverablesPending int `json:"deliverables_pending"`
+	// Documents qui attendent sa lecture ou son acceptation.
+	DocumentsPending int `json:"documents_pending"`
 	// Prochain jalon non atteint ; nul quand il n'y en a plus.
 	NextMilestone  *PortalMilestoneRef `json:"next_milestone"`
 	LastActivityAt time.Time           `json:"last_activity_at"`
@@ -70,6 +72,22 @@ type PortalFile struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
+// PortalDocumentItem est un document publie, tel que la page d'un projet le
+// liste.
+type PortalDocumentItem struct {
+	ID      uuid.UUID `json:"id"`
+	Kind    string    `json:"kind"`
+	Title   string    `json:"title"`
+	Expects string    `json:"expects"`
+	// en_attente, lu ou accepte : un brouillon n'est jamais montre.
+	Status      string    `json:"status"`
+	VersionID   uuid.UUID `json:"version_id"`
+	Version     int       `json:"version"`
+	Filename    string    `json:"filename"`
+	SizeBytes   int64     `json:"size_bytes"`
+	PublishedAt time.Time `json:"published_at"`
+}
+
 // PortalProjectDetail est la page d'un projet dans le portail.
 type PortalProjectDetail struct {
 	ID                  uuid.UUID           `json:"id"`
@@ -85,6 +103,10 @@ type PortalProjectDetail struct {
 	Milestones          []Milestone         `json:"milestones"`
 	Deliverables        []PortalDeliverable `json:"deliverables"`
 	Files               []PortalFile        `json:"files"`
+	// Les documents de projet publies, et combien attendent un geste du
+	// client.
+	Documents        []PortalDocumentItem `json:"documents"`
+	DocumentsPending int                  `json:"documents_pending"`
 	// La derniere mise en ligne connue, nulle s'il n'y en a pas eu.
 	LastDeployment *Deployment `json:"last_deployment"`
 	// Ce qui vient : le prochain jalon, ce qui attend le client, ou en est
@@ -209,6 +231,7 @@ func (s *PortalService) Projects(ctx context.Context, userID uuid.UUID) (PortalP
 			StartsOn:            formatDate(row.StartsOn),
 			DueOn:               formatDate(row.DueOn),
 			DeliverablesPending: int(row.DeliverablesPending),
+			DocumentsPending:    int(row.ClientActionsPending),
 			NextMilestone:       next,
 			LastActivityAt:      row.LastActivityAt,
 		})
@@ -251,6 +274,10 @@ func (s *PortalService) Project(ctx context.Context, userID, projectID uuid.UUID
 	if err != nil {
 		return PortalProjectDetail{}, fmt.Errorf("lecture des interlocuteurs : %w", err)
 	}
+	documents, err := s.q.PortalListProjectDocuments(ctx, projectID)
+	if err != nil {
+		return PortalProjectDetail{}, fmt.Errorf("lecture des documents : %w", err)
+	}
 
 	today := agencyToday(time.Now())
 	out := PortalProjectDetail{
@@ -267,6 +294,8 @@ func (s *PortalService) Project(ctx context.Context, userID, projectID uuid.UUID
 		Milestones:          make([]Milestone, 0, len(milestones)),
 		Deliverables:        make([]PortalDeliverable, 0, len(deliverables)),
 		Files:               make([]PortalFile, 0, len(files)),
+		Documents:           make([]PortalDocumentItem, 0, len(documents)),
+		DocumentsPending:    int(row.ClientActionsPending),
 		NextStep: PortalNextStep{
 			DeliverablesPending: int(row.DeliverablesPending),
 			TasksDone:           int(row.TasksDone),
@@ -334,6 +363,21 @@ func (s *PortalService) Project(ctx context.Context, userID, projectID uuid.UUID
 		out.Files = append(out.Files, PortalFile{
 			ID: f.ID, Filename: f.Filename, ContentType: f.ContentType, SizeBytes: f.SizeBytes, CreatedAt: f.CreatedAt,
 		})
+	}
+
+	for _, d := range documents {
+		item := PortalDocumentItem{
+			ID: d.ID, Kind: d.Kind, Title: d.Title, Expects: d.Expects,
+			Status:    documentStatus(d.Expects, true, d.VersionFirstReadAt, d.VersionAcceptedAt),
+			VersionID: d.VersionID, Filename: d.VersionFilename, SizeBytes: d.VersionSizeBytes,
+		}
+		if d.VersionNumero != nil {
+			item.Version = int(*d.VersionNumero)
+		}
+		if d.VersionPublishedAt != nil {
+			item.PublishedAt = *d.VersionPublishedAt
+		}
+		out.Documents = append(out.Documents, item)
 	}
 
 	if out.Statistics, err = s.q.PortalProjectHasStatistics(ctx, projectID); err != nil {

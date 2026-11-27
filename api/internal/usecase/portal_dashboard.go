@@ -64,8 +64,8 @@ type PortalJourneyStep struct {
 
 // PortalAction est une action requise du client.
 type PortalAction struct {
-	// deliverable : un livrable a valider ; project_waiting : un projet en
-	// attente de son retour.
+	// deliverable : un livrable a valider ; document : un document a lire
+	// ou a accepter ; project_waiting : un projet en attente de son retour.
 	Kind    string         `json:"kind"`
 	Title   string         `json:"title"`
 	Project DeliverableRef `json:"project"`
@@ -263,6 +263,17 @@ func (s *PortalService) Dashboard(ctx context.Context, userID uuid.UUID, project
 		out.Actions = append(out.Actions, PortalAction{
 			Kind: "deliverable", Title: d.Title, Project: DeliverableRef{ID: d.ProjectID, Name: d.ProjectName},
 			RefID: d.ID, Since: &since, Overdue: now.Sub(since) > actionOverdue,
+		})
+	}
+	documents, err := s.q.PortalPendingDocuments(ctx, *clientID)
+	if err != nil {
+		return PortalDashboard{}, fmt.Errorf("documents en attente : %w", err)
+	}
+	for _, d := range documents {
+		since := d.PublishedAt
+		out.Actions = append(out.Actions, PortalAction{
+			Kind: "document", Title: d.Title, Project: DeliverableRef{ID: d.ProjectID, Name: d.ProjectName},
+			RefID: d.ID, Since: since, Overdue: since != nil && now.Sub(*since) > actionOverdue,
 		})
 	}
 	for _, p := range projects.Items {

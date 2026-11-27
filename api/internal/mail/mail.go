@@ -68,6 +68,12 @@ type view struct {
 	Version     int
 	IsFirst     bool
 
+	// Documents de projet : le titre, si l'agence attend une acceptation
+	// plutot qu'une lecture, et l'empreinte du fichier accepte.
+	Document    string
+	Accept      bool
+	Fingerprint string
+
 	Lead   string
 	Quote  string
 	Footer string

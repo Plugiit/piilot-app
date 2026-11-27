@@ -39,6 +39,9 @@ const (
 	NotifyDeliverableValidated = "deliverable_validated"
 	NotifyDeliverableFeedback  = "deliverable_feedback"
 
+	// Le client a accepte un document de projet.
+	NotifyDocumentAccepted = "document_accepted"
+
 	// Ecrite par la tache de verification des versions, pour ceux qui peuvent
 	// installer la mise a jour.
 	NotifyUpdateAvailable = "update_available"

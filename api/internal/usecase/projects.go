@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -57,12 +58,14 @@ type ProjectListItem struct {
 	// Etat du budget, derive des deux colonnes precedentes : voir
 	// budgetStateOf. Calcule ici pour que la carte, la fiche et le tableau de
 	// bord appliquent le meme seuil.
-	BudgetState string   `json:"budget_state"`
-	StartsOn    *string  `json:"starts_on"`
-	DueOn       *string  `json:"due_on"`
-	TasksTotal  int      `json:"tasks_total"`
-	TasksDone   int      `json:"tasks_done"`
-	Team        []Person `json:"team"`
+	BudgetState string  `json:"budget_state"`
+	StartsOn    *string `json:"starts_on"`
+	DueOn       *string `json:"due_on"`
+	TasksTotal  int     `json:"tasks_total"`
+	TasksDone   int     `json:"tasks_done"`
+	// Documents qui attendent la lecture ou l'acceptation du client.
+	ClientActionsPending int      `json:"client_actions_pending"`
+	Team                 []Person `json:"team"`
 	// Prestations vendues. Vide quand le projet n'en releve d'aucune — un
 	// chantier interne — et souvent plusieurs : une refonte, c'est du design
 	// et du developpement.
@@ -113,12 +116,14 @@ type ProjectDetail struct {
 	DueOn              *string   `json:"due_on"`
 	TasksTotal         int       `json:"tasks_total"`
 	TasksDone          int       `json:"tasks_done"`
-	Team               []Person  `json:"team"`
-	FigmaURL           string    `json:"figma_url"`
-	ProdURL            string    `json:"prod_url"`
-	PreprodURL         string    `json:"preprod_url"`
-	RepoURL            string    `json:"repo_url"`
-	IsFavorite         bool      `json:"is_favorite"`
+	// Documents qui attendent la lecture ou l'acceptation du client.
+	ClientActionsPending int      `json:"client_actions_pending"`
+	Team                 []Person `json:"team"`
+	FigmaURL             string   `json:"figma_url"`
+	ProdURL              string   `json:"prod_url"`
+	PreprodURL           string   `json:"preprod_url"`
+	RepoURL              string   `json:"repo_url"`
+	IsFavorite           bool     `json:"is_favorite"`
 	// Projet de l'agence pour elle-meme : son temps n'est pas facturable.
 	IsInternal bool         `json:"is_internal"`
 	Files      []Attachment `json:"files"`
@@ -368,25 +373,26 @@ func (s *ProjectService) List(ctx context.Context, f ProjectFilters) (ProjectPag
 	for _, row := range rows {
 		ids = append(ids, row.ID)
 		items = append(items, ProjectListItem{
-			ID:          row.ID,
-			Name:        row.Name,
-			LogoURL:     projectLogoURL(row.LogoKey),
-			Description: row.Description,
-			Priority:    row.Priority,
-			ClientID:    row.ClientID,
-			ClientName:  row.ClientName,
-			Status:      row.Status,
-			Progress:    int(row.Progress),
-			HoursSold:   row.HoursSold,
-			HoursSpent:  row.HoursSpent,
-			BudgetState: budgetStateOf(row.HoursSold, row.HoursSpent, row.IsInternal),
-			StartsOn:    formatDate(row.StartsOn),
-			DueOn:       formatDate(row.DueOn),
-			TasksTotal:  int(row.TasksTotal),
-			TasksDone:   int(row.TasksDone),
-			Team:        []Person{},
-			Services:    []ServiceTag{},
-			IsFavorite:  row.IsFavorite,
+			ID:                   row.ID,
+			Name:                 row.Name,
+			LogoURL:              projectLogoURL(row.LogoKey),
+			Description:          row.Description,
+			Priority:             row.Priority,
+			ClientID:             row.ClientID,
+			ClientName:           row.ClientName,
+			Status:               row.Status,
+			Progress:             int(row.Progress),
+			HoursSold:            row.HoursSold,
+			HoursSpent:           row.HoursSpent,
+			BudgetState:          budgetStateOf(row.HoursSold, row.HoursSpent, row.IsInternal),
+			StartsOn:             formatDate(row.StartsOn),
+			DueOn:                formatDate(row.DueOn),
+			TasksTotal:           int(row.TasksTotal),
+			TasksDone:            int(row.TasksDone),
+			ClientActionsPending: int(row.ClientActionsPending),
+			Team:                 []Person{},
+			Services:             []ServiceTag{},
+			IsFavorite:           row.IsFavorite,
 		})
 	}
 
@@ -502,35 +508,36 @@ func (s *ProjectService) Get(ctx context.Context, id, viewer uuid.UUID) (Project
 	}
 
 	return ProjectDetail{
-		MissingStatistics:  missingStatistics,
-		ID:                 row.ID,
-		Name:               row.Name,
-		LogoURL:            projectLogoURL(row.LogoKey),
-		Description:        row.Description,
-		Priority:           row.Priority,
-		FigmaURL:           row.FigmaUrl,
-		ProdURL:            row.ProdUrl,
-		PreprodURL:         row.PreprodUrl,
-		RepoURL:            row.RepoUrl,
-		IsFavorite:         row.IsFavorite,
-		IsInternal:         row.IsInternal,
-		Files:              files,
-		ClientID:           row.ClientID,
-		ClientName:         row.ClientName,
-		ClientContactName:  row.ClientContactName,
-		ClientContactRole:  row.ClientContactRole,
-		ClientContactEmail: row.ClientContactEmail,
-		Status:             row.Status,
-		Progress:           int(row.Progress),
-		HoursSold:          row.HoursSold,
-		HoursSpent:         row.HoursSpent,
-		BudgetState:        budgetStateOf(row.HoursSold, row.HoursSpent, row.IsInternal),
-		StartsOn:           formatDate(row.StartsOn),
-		DueOn:              formatDate(row.DueOn),
-		TasksTotal:         int(row.TasksTotal),
-		TasksDone:          int(row.TasksDone),
-		Team:               team,
-		Services:           services,
+		MissingStatistics:    missingStatistics,
+		ID:                   row.ID,
+		Name:                 row.Name,
+		LogoURL:              projectLogoURL(row.LogoKey),
+		Description:          row.Description,
+		Priority:             row.Priority,
+		FigmaURL:             row.FigmaUrl,
+		ProdURL:              row.ProdUrl,
+		PreprodURL:           row.PreprodUrl,
+		RepoURL:              row.RepoUrl,
+		IsFavorite:           row.IsFavorite,
+		IsInternal:           row.IsInternal,
+		Files:                files,
+		ClientID:             row.ClientID,
+		ClientName:           row.ClientName,
+		ClientContactName:    row.ClientContactName,
+		ClientContactRole:    row.ClientContactRole,
+		ClientContactEmail:   row.ClientContactEmail,
+		Status:               row.Status,
+		Progress:             int(row.Progress),
+		HoursSold:            row.HoursSold,
+		HoursSpent:           row.HoursSpent,
+		BudgetState:          budgetStateOf(row.HoursSold, row.HoursSpent, row.IsInternal),
+		StartsOn:             formatDate(row.StartsOn),
+		DueOn:                formatDate(row.DueOn),
+		TasksTotal:           int(row.TasksTotal),
+		TasksDone:            int(row.TasksDone),
+		ClientActionsPending: int(row.ClientActionsPending),
+		Team:                 team,
+		Services:             services,
 	}, nil
 }
 
@@ -810,6 +817,9 @@ func (s *ProjectService) Update(ctx context.Context, id, viewer uuid.UUID, in Up
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ProjectDetail{}, domain.ErrNotFound
 		}
+		if isEvidenceClientLock(err) {
+			return ProjectDetail{}, ErrProjectClientLocked
+		}
 		return ProjectDetail{}, fmt.Errorf("mise a jour du projet : %w", err)
 	}
 
@@ -1001,6 +1011,21 @@ func isForeignKeyViolation(err error) bool {
 //
 // L'unicite est arbitree par la base et non par une lecture prealable : entre
 // le SELECT et l'INSERT, deux requetes simultanees passeraient toutes les deux.
+// ErrProjectClientLocked : le projet porte des documents publies ou des
+// accuses ; le changer de client montrerait au nouveau les pieces de l'ancien.
+var ErrProjectClientLocked = &domain.Error{
+	Status: http.StatusConflict, Code: "PROJECT_CLIENT_LOCKED",
+	Message: "Ce projet porte des documents publiés au client : il ne change plus de client",
+}
+
+// isEvidenceClientLock reconnait le refus pose par le declencheur
+// projects_keep_evidence_client (SQLSTATE propre a Piilot).
+func isEvidenceClientLock(err error) bool {
+	var pgErr *pgconn.PgError
+
+	return errors.As(err, &pgErr) && pgErr.Code == "PI410"
+}
+
 func isUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError
 
