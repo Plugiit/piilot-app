@@ -635,7 +635,7 @@ Et la permission existante **`budgets.read`** (admin), qui porte D1 :
 - lire et fixer le montant d'un avenant, et donc l'émettre ;
 - **ouvrir le fichier** d'un devis, d'un contrat ou d'une cession de droits,
   et en déposer. L'équipe voit qu'ils existent et où ils en sont, pas leur
-  contenu chiffré (question 4).
+  contenu chiffré (question 6).
 
 `documents.acknowledge` n'est accordée qu'au rôle client. Ses routes vivent
 de toute façon sous `/client`, derrière `RequireRole("client")`. Un admin ne
@@ -714,7 +714,7 @@ pas celui-là ».
 | Tâche | Fréquence | Ce qu'elle fait |
 |---|---|---|
 | **Recette** (`StartAcceptanceJob`) | 15 min | Pour chaque PV en attente (`SKIP LOCKED`, deux instances ne se gênent pas) : envoie la relance due (rang `reminders_sent + 1`, échéance `issued_at + reminder_days[rang]`), l'inscrit avec ses destinataires et met les compteurs à jour, dans la même transaction que la mise en file de l'e-mail. Puis déclare tacites les PV qui remplissent les conditions du § 1.3, ouvre la garantie, avertit l'équipe et informe le client. Elle écrit au journal `acceptance.tacit`, sans acteur |
-| **Purge probatoire** | quotidienne | Seulement si la question 1 la retient : anonymise les accusés et les relances au-delà de la durée de conservation |
+| **Purge probatoire** | quotidienne | Seulement si les questions 1 et 2 la retiennent : anonymise les accusés et les relances au-delà de la durée de conservation |
 
 Aucun e-mail ne part pendant une requête HTTP : tout passe par
 `email_outbox`, comme aujourd'hui.
@@ -771,7 +771,7 @@ clos, avenant émis, reçu de réponse à un avenant.
 nom, l'IP et l'agent figés, et les relances leurs destinataires. C'est une
 conservation pour la constatation et la défense de droits en justice
 (art. 17-3-e). Le parti est le même que pour `actor_email` dans le journal
-d'audit. À écrire dans `docs/rgpd.md`, avec la durée de la question 1.
+d'audit. À écrire dans `docs/rgpd.md`, avec la durée de la question 2.
 
 **Effacement d'un client** (suppression complète). C'est le conflit réel de
 cette conception. Aujourd'hui, `DELETE FROM projects` emporterait le devis
@@ -905,36 +905,46 @@ blocage existe.
   objets : plus tard, si le besoin se confirme.
 - **Facturation de l'avenant** : hors de Piilot.
 - **Effets automatiques d'un avenant accepté** sur le budget ou l'échéance :
-  voir question 6.
+  voir question 8.
 
 ---
 
 ## Questions ouvertes
 
-1. **Effacement d'un client et conservation des preuves.** Je recommande que
-   l'effacement soit **refusé** (409, avec la date de fin de conservation)
-   tant que le client a des pièces acceptées ou des PV de moins de **6 ans**
-   (prescription de 5 ans, plus une marge). L'admin peut forcer avec un motif.
-   Les accusés d'un compte anonymisé gardent son identité figée pendant la
-   même durée, puis la purge les anonymise. Autre voie : tout effacer comme
-   aujourd'hui. Durée à confirmer avec le conseil de l'agence.
-2. **« Livré » avec des réserves non levées** : autorisé (recommandé). C'est
-   le sens de la réception avec réserves, la garantie court dès la date du
-   PV, et les réserves restent suivies comme tickets. Sinon, `livre`
-   attendrait la clôture du PV.
-3. **Projets en cours à la mise en service de la 1.7.** Le contrôle
-   s'applique à tous (recommandé) : un projet en production sans PV passera en
-   livré par dérogation, au cas par cas. Et `personal_data` non renseigné
-   bloque l'entrée en production (recommandé), ce qui force la question au
-   cadrage.
-4. **D1 étendu au contenu des documents** : l'équipe ne télécharge ni devis,
-   ni contrat, ni cession de droits, mais voit leur état (recommandé). Le
-   contrat et la cession sont-ils bien chiffrés chez Plugiit ?
-5. **Qui engage le client** : tout compte du portail (recommandé, à écrire
-   dans les CGV), ou un drapeau « signataire » par compte pour les devis et
-   avenants ?
-6. **Avenant accepté** : proposer à l'admin, en un clic, d'ajouter ses heures
-   au budget et ses jours à l'échéance (recommandé, avec un champ d'heures
-   facultatif sur l'avenant) ; l'appliquer automatiquement ; ou ne rien faire.
-7. **Valeurs par défaut** : relances à J+5 et J+10, recette tacite à J+15,
-   garantie de 3 mois. À aligner sur les CGV avant la mise en service.
+1. **Quand un client demande l'effacement de ses données, faut-il effacer
+   aussi ses devis acceptés, ses PV et leurs accusés ?**
+   Je propose que non : l'effacement serait refusé (409, avec la date de fin
+   de conservation) tant que ces preuves sont dans leur durée de
+   conservation, et l'admin pourrait forcer avec un motif. L'autre voie est
+   de tout effacer, comme aujourd'hui.
+2. **Combien de temps faut-il garder ces preuves, et l'identité figée dans
+   les accusés d'un compte anonymisé ?**
+   Je propose 6 ans après l'accusé : la prescription de 5 ans, plus une
+   marge. Peux-tu le faire confirmer par le conseil de l'agence ?
+3. **Un projet peut-il passer en « livré » tant que des réserves du PV ne
+   sont pas levées ?**
+   Je propose que oui : c'est le sens d'une réception avec réserves, la
+   garantie court dès la date du PV, et les réserves restent suivies comme
+   tickets. Sinon, « livré » attendrait la clôture du PV.
+4. **Le contrôle des étapes doit-il s'appliquer aussi aux projets déjà en
+   cours le jour de la mise en service ?**
+   Je propose que oui, avec dérogation au cas par cas. L'autre voie est de ne
+   contrôler que les projets créés après la 1.7.
+5. **Un projet dont la case « données personnelles » n'est pas renseignée
+   peut-il passer en production ?**
+   Je propose que non : cela force la question dès le cadrage.
+6. **L'équipe peut-elle ouvrir le devis, le contrat et la cession de droits,
+   ou seulement voir où ils en sont ?**
+   Je propose qu'elle voie seulement leur état, au nom de D1. Le contrat et
+   la cession contiennent-ils des montants chez Plugiit ?
+7. **Tout compte du portail peut-il engager le client sur un devis ou un
+   avenant, ou faut-il désigner des signataires par compte ?**
+   Je propose que tout compte puisse l'engager, à condition que les CGV le
+   disent.
+8. **Quand un avenant est accepté, que doivent devenir le budget et
+   l'échéance du projet ?**
+   Je propose que l'admin applique en un clic les heures et les jours de
+   l'avenant (avec un champ d'heures facultatif sur l'avenant). Les autres
+   voies : appliquer automatiquement, ou ne rien changer.
+9. **Les valeurs par défaut correspondent-elles aux CGV de l'agence :
+   relances à J+5 et J+10, recette tacite à J+15, garantie de 3 mois ?**
