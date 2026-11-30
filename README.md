@@ -350,8 +350,8 @@ make release V=minor                  # publie
 
 1. vérifie qu'on est sur `master`, que l'arbre est propre, à jour avec
    `origin`, et que le tag n'existe pas ;
-2. lance `make check`, qui exige les dépendances du front
-   (`cd web && npm ci` une fois) ;
+2. lance `make check`, qui exige les dépendances du front et des parcours
+   (`cd web && npm ci` et `cd e2e && npm ci` une fois) ;
 3. prépare les notes de version, puis te les soumet : publier, éditer,
    régénérer ou abandonner ;
 4. met à jour `VERSION`, `CHANGELOG.md` et le statut des releases dans la
@@ -1260,11 +1260,15 @@ le front (`STATIC_DIR` reste vide).
 | `make -C api sqlc` | Régénère le code Go des requêtes SQL |
 | `make -C api migrate-new name=...` | Crée une migration |
 | `make -C api test-integration` | Tests d'intégration contre la base locale |
+| `make e2e` | Parcours de bout en bout dans un navigateur, contre l'image de production (voir [e2e/README.md](e2e/README.md)) |
 | `cd web && npm run api:types` | Régénère les types du front depuis `/openapi.json` |
+
+`make check` vérifie aussi les types des parcours : `cd e2e && npm ci` une
+fois avant.
 
 La CI (`.github/workflows/ci.yml`) construit l'image de production, ce qui
 exécute toutes les vérifications. Elle lance aussi les tests d'intégration de
-l'API contre un vrai Postgres.
+l'API contre un vrai Postgres, et les parcours de bout en bout contre l'image.
 
 Principes à respecter en contribuant :
 
@@ -1294,6 +1298,7 @@ web/                        front React
 ├── src/routes/             écrans (routage par fichiers)
 ├── src/features/           logique par module
 └── src/components/         composants partagés (shadcn/ui)
+e2e/                        parcours de bout en bout (Playwright)
 scripts/release.sh          publication d'une version
 scripts/roadmap.sh          statut des releases, recalculé depuis VERSION
 docs/images/                captures du README
@@ -1302,6 +1307,7 @@ docker-compose.yml          déploiement : passerelle, serveur, updater, backup,
 docker-compose.build.yml    construction de l'image depuis les sources
 docker-compose.selfhost.yml publication du port hors Coolify
 docker-compose.dev.yml      Postgres + Redis pour le développement
+docker-compose.e2e.yml      pile jetable des parcours de bout en bout
 .env.example                variables pour une installation hors Coolify
 VERSION                     version courante, tenue par le script de release
 CHANGELOG.md                historique des versions

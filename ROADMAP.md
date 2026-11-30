@@ -499,6 +499,10 @@ de démonstration (voir D15).
   ticket, validation client, e-mail entrant, import, RGPD, et les parcours
   documentaires de cette version : acceptation d'un document, PV de recette,
   passage d'étape bloqué.
+  *En place : Playwright contre l'image de production (`e2e/`, job `e2e` de
+  la CI), avec les parcours connexion, projet, ticket, validation client,
+  e-mail entrant, import et RGPD. Restent les parcours documentaires, qui
+  arrivent avec leurs écrans.*
 
 **Documents de projet** (voir D9 et D16)
 
