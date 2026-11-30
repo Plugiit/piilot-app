@@ -150,6 +150,9 @@ type ProjectDocumentsPage struct {
 	IsInternal bool `json:"is_internal"`
 	// Les vingt derniers PV de recette, brouillons compris.
 	AcceptanceReports []AcceptanceReportSummary `json:"acceptance_reports"`
+	// Les vingt derniers avenants, brouillons compris ; montant retire sans
+	// budgets.read.
+	Amendments []AmendmentSummary `json:"amendments"`
 	// Ce qui manque au projet pour la production et pour la livraison, et
 	// les derogations passees.
 	Stage ProjectStage `json:"stage"`
@@ -319,11 +322,15 @@ func (s *DocumentService) ProjectDocuments(ctx context.Context, projectID uuid.U
 	if err != nil {
 		return ProjectDocumentsPage{}, err
 	}
+	amendments, err := projectAmendments(ctx, s.q, projectID, access)
+	if err != nil {
+		return ProjectDocumentsPage{}, err
+	}
 
 	return ProjectDocumentsPage{
 		Items: items, Total: total, Page: page, PageSize: documentPageSize,
 		ClientActionsPending: int(project.ClientActionsPending), IsInternal: project.IsInternal,
-		AcceptanceReports: reports, Stage: stage,
+		AcceptanceReports: reports, Stage: stage, Amendments: amendments,
 	}, nil
 }
 

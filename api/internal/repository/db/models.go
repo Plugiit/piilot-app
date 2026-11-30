@@ -84,6 +84,7 @@ type Acknowledgement struct {
 	Ip                 string     `json:"ip"`
 	UserAgent          string     `json:"user_agent"`
 	AcceptanceReportID *uuid.UUID `json:"acceptance_report_id"`
+	AmendmentID        *uuid.UUID `json:"amendment_id"`
 }
 
 type AnalyticsActive struct {
@@ -680,6 +681,32 @@ type Project struct {
 	WarrantyStartsOn     *time.Time `json:"warranty_starts_on"`
 	WarrantyEndsOn       *time.Time `json:"warranty_ends_on"`
 	PersonalData         *bool      `json:"personal_data"`
+}
+
+type ProjectAmendment struct {
+	ID            uuid.UUID  `json:"id"`
+	ProjectID     uuid.UUID  `json:"project_id"`
+	TicketID      uuid.UUID  `json:"ticket_id"`
+	Numero        *int32     `json:"numero"`
+	Title         string     `json:"title"`
+	Scope         string     `json:"scope"`
+	AmountCents   *int64     `json:"amount_cents"`
+	DelayDays     int32      `json:"delay_days"`
+	HoursAdded    *float64   `json:"hours_added"`
+	Content       []byte     `json:"content"`
+	ContentSha256 []byte     `json:"content_sha256"`
+	IssuedAt      *time.Time `json:"issued_at"`
+	IssuedBy      *uuid.UUID `json:"issued_by"`
+	Outcome       *string    `json:"outcome"`
+	DecidedAt     *time.Time `json:"decided_at"`
+	WithdrawnAt   *time.Time `json:"withdrawn_at"`
+	AppliedAt     *time.Time `json:"applied_at"`
+	AppliedBy     *uuid.UUID `json:"applied_by"`
+	ReplacesID    *uuid.UUID `json:"replaces_id"`
+	CreatedBy     *uuid.UUID `json:"created_by"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UpdatedAt     time.Time  `json:"updated_at"`
+	DeletedAt     *time.Time `json:"deleted_at"`
 }
 
 type ProjectAnalyticsWebsite struct {

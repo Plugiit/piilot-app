@@ -508,6 +508,9 @@ func (s *RgpdExportService) sectionsOf(subjectType string, id uuid.UUID) ([]rgpd
 			{"acceptance_report_reminders", func(ctx context.Context, a uuid.UUID) ([]rgpdRow, error) {
 				return rowsOf(q.RgpdClientAcceptanceReminders(ctx, db.RgpdClientAcceptanceRemindersParams{Subject: id, After: a, PageSize: n}))
 			}},
+			{"project_amendments", func(ctx context.Context, a uuid.UUID) ([]rgpdRow, error) {
+				return rowsOf(q.RgpdClientAmendments(ctx, db.RgpdClientAmendmentsParams{Subject: id, After: a, PageSize: n}))
+			}},
 			{"project_stage_overrides", func(ctx context.Context, a uuid.UUID) ([]rgpdRow, error) {
 				return rowsOf(q.RgpdClientStageOverrides(ctx, db.RgpdClientStageOverridesParams{Subject: id, After: a, PageSize: n}))
 			}},

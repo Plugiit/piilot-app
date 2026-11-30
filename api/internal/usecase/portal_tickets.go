@@ -78,6 +78,8 @@ type PortalTicketDetail struct {
 	CreatedAt   time.Time           `json:"created_at"`
 	Entries     []PortalTicketEntry `json:"entries"`
 	Files       []PortalFile        `json:"files"`
+	// Les avenants emis a partir de cette demande.
+	Amendments []PortalAmendmentSummary `json:"amendments"`
 }
 
 // PortalTicketInput est une demande deposee dans le portail.
@@ -189,6 +191,12 @@ func (s *PortalService) Ticket(ctx context.Context, userID, ticketID uuid.UUID) 
 			ID: f.ID, Filename: f.Filename, ContentType: f.ContentType, SizeBytes: f.SizeBytes, CreatedAt: f.CreatedAt,
 		})
 	}
+
+	amendments, err := portalTicketAmendments(ctx, s.q, ticketID)
+	if err != nil {
+		return PortalTicketDetail{}, err
+	}
+	out.Amendments = amendments
 
 	return out, nil
 }

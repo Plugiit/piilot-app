@@ -39,6 +39,7 @@ type ProjectEvidence struct {
 	reminders    []db.ListEvidenceAcceptanceRemindersRow
 	reservations []db.ListEvidenceAcceptanceReservationsRow
 	overrides    []db.ListEvidenceStageOverridesRow
+	amendments   []db.ListEvidenceAmendmentsRow
 }
 
 // Filename est le nom propose au telechargement.
@@ -81,11 +82,15 @@ func (s *DocumentService) Evidence(ctx context.Context, projectID uuid.UUID) (Pr
 	if err != nil {
 		return ProjectEvidence{}, fmt.Errorf("lecture des derogations : %w", err)
 	}
+	amendments, err := s.q.ListEvidenceAmendments(ctx, projectID)
+	if err != nil {
+		return ProjectEvidence{}, fmt.Errorf("lecture des avenants : %w", err)
+	}
 
 	return ProjectEvidence{
 		ProjectID: projectID, ProjectName: project.Name, ClientName: project.ClientName,
 		GeneratedAt: s.now(), versions: versions, acks: acks,
-		reports: reports, reminders: reminders, reservations: reservations, overrides: overrides,
+		reports: reports, reminders: reminders, reservations: reservations, overrides: overrides, amendments: amendments,
 	}, nil
 }
 
@@ -127,6 +132,22 @@ type evidenceReport struct {
 	Verified bool `json:"verified"`
 }
 
+// evidenceAmendment est un avenant dans le manifeste.
+type evidenceAmendment struct {
+	ID          uuid.UUID  `json:"id"`
+	Numero      int32      `json:"numero"`
+	Title       string     `json:"title"`
+	Path        string     `json:"path"`
+	Sha256      string     `json:"sha256"`
+	IssuedAt    time.Time  `json:"issued_at"`
+	Outcome     *string    `json:"outcome"`
+	DecidedAt   *time.Time `json:"decided_at"`
+	WithdrawnAt *time.Time `json:"withdrawn_at"`
+	AppliedAt   *time.Time `json:"applied_at"`
+	ReplacesID  *uuid.UUID `json:"replaces_id"`
+	Verified    bool       `json:"verified"`
+}
+
 type evidenceReminder struct {
 	ReportID       uuid.UUID `json:"acceptance_report_id"`
 	Rank           int32     `json:"rank"`
@@ -151,6 +172,7 @@ type evidenceAck struct {
 	At         time.Time       `json:"at"`
 	VersionID  *uuid.UUID      `json:"document_version_id"`
 	ReportID   *uuid.UUID      `json:"acceptance_report_id"`
+	AmendID    *uuid.UUID      `json:"amendment_id"`
 	Decision   string          `json:"decision"`
 	Sha256     string          `json:"sha256"`
 	Statement  string          `json:"statement"`
@@ -183,6 +205,8 @@ compte connecté.
   les a traitées.
 - stage_overrides.json : les passages d'étape faits malgré une pièce
   manquante, avec leur motif et leur auteur.
+- avenants/ : le contenu exact de chaque avenant émis ; son empreinte est
+  dans le manifeste et dans la réponse du client.
 
 Vérifier un fichier : son empreinte SHA-256 doit être celle du manifeste et de
 l'accusé. Par exemple, sous macOS ou Linux :
@@ -222,7 +246,7 @@ func (s *DocumentService) WriteEvidence(w io.Writer, ev ProjectEvidence) error {
 	acks := make([]evidenceAck, 0, len(ev.acks))
 	for _, a := range ev.acks {
 		acks = append(acks, evidenceAck{
-			ID: a.ID, At: a.At, VersionID: a.DocumentVersionID, ReportID: a.AcceptanceReportID, Decision: a.Decision,
+			ID: a.ID, At: a.At, VersionID: a.DocumentVersionID, ReportID: a.AcceptanceReportID, AmendID: a.AmendmentID, Decision: a.Decision,
 			Sha256: hex.EncodeToString(a.ContentSha256), Statement: a.Statement, Input: json.RawMessage(a.Input),
 			ActorEmail: a.ActorEmail, ActorName: a.ActorName, ClientName: a.ClientName, IP: a.Ip, UserAgent: a.UserAgent,
 		})
@@ -267,11 +291,34 @@ func (s *DocumentService) WriteEvidence(w io.Writer, ev ProjectEvidence) error {
 		})
 	}
 
+	amendments := make([]evidenceAmendment, 0, len(ev.amendments))
+	for _, m := range ev.amendments {
+		if m.Numero == nil || m.IssuedAt == nil {
+			continue
+		}
+		entry := evidenceAmendment{
+			ID: m.ID, Numero: *m.Numero, Title: m.Title, Path: fmt.Sprintf("avenants/avenant-%d.json", *m.Numero),
+			Sha256: hex.EncodeToString(m.ContentSha256), IssuedAt: *m.IssuedAt, Outcome: m.Outcome,
+			DecidedAt: m.DecidedAt, WithdrawnAt: m.WithdrawnAt, AppliedAt: m.AppliedAt, ReplacesID: m.ReplacesID,
+		}
+		sum := sha256.Sum256(m.Content)
+		entry.Verified = bytes.Equal(sum[:], m.ContentSha256)
+		f, err := zw.CreateHeader(&zip.FileHeader{Name: entry.Path, Method: zip.Deflate, Modified: *m.IssuedAt})
+		if err != nil {
+			return fmt.Errorf("archive : %w", err)
+		}
+		if _, err := f.Write(m.Content); err != nil {
+			return fmt.Errorf("archive : %w", err)
+		}
+		amendments = append(amendments, entry)
+	}
+
 	manifest := map[string]any{
 		"project":            map[string]any{"id": ev.ProjectID, "name": ev.ProjectName, "client": ev.ClientName},
 		"generated_at":       ev.GeneratedAt.UTC(),
 		"documents":          documents,
 		"acceptance_reports": reports,
+		"amendments":         amendments,
 	}
 
 	if err := writeEvidenceJSON(zw, "MANIFEST.json", manifest, ev.GeneratedAt); err != nil {

@@ -554,7 +554,7 @@ func (q *Queries) ListDocumentVersions(ctx context.Context, documentID uuid.UUID
 }
 
 const listEvidenceAcknowledgements = `-- name: ListEvidenceAcknowledgements :many
-SELECT a.id, a.at, a.document_version_id, a.acceptance_report_id, a.decision, a.content_sha256, a.statement, a.input,
+SELECT a.id, a.at, a.document_version_id, a.acceptance_report_id, a.amendment_id, a.decision, a.content_sha256, a.statement, a.input,
        a.actor_email, a.actor_name, a.client_name, a.ip, a.user_agent
 FROM acknowledgements a
 WHERE a.project_id = $1
@@ -567,6 +567,7 @@ type ListEvidenceAcknowledgementsRow struct {
 	At                 time.Time  `json:"at"`
 	DocumentVersionID  *uuid.UUID `json:"document_version_id"`
 	AcceptanceReportID *uuid.UUID `json:"acceptance_report_id"`
+	AmendmentID        *uuid.UUID `json:"amendment_id"`
 	Decision           string     `json:"decision"`
 	ContentSha256      []byte     `json:"content_sha256"`
 	Statement          string     `json:"statement"`
@@ -592,6 +593,7 @@ func (q *Queries) ListEvidenceAcknowledgements(ctx context.Context, projectID uu
 			&i.At,
 			&i.DocumentVersionID,
 			&i.AcceptanceReportID,
+			&i.AmendmentID,
 			&i.Decision,
 			&i.ContentSha256,
 			&i.Statement,

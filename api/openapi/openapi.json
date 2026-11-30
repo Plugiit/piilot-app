@@ -15674,6 +15674,502 @@
           }
         }
       }
+    },
+    "/api/v1/admin/tickets/{id}/amendments": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Identifiant du ticket",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Rediger un avenant",
+        "description": "Ouvre un brouillon sur un ticket evolution : titre et perimetre repris de la demande ; un avenant retire ou refuse du meme ticket est remplace. Un autre type de ticket rend 409 TICKET_NOT_EVOLUTION. Exige documents.write.",
+        "operationId": "createAmendment",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Brouillon cree",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AmendmentDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "TICKET_NOT_EVOLUTION",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/amendments/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Identifiant de l'avenant",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Ecran d'un avenant",
+        "description": "L'avenant, la reponse du client et, accepte, ce que le report ferait au projet. Montant et heures retires sans budgets.read. Exige documents.read.",
+        "operationId": "getAmendment",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "L'avenant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AmendmentDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Modifier un brouillon d'avenant",
+        "description": "Titre, perimetre, delai ; montant et heures avec budgets.read. Un avenant emis rend 409 AMENDMENT_ISSUED. Exige documents.write.",
+        "operationId": "updateAmendment",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "L'avenant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AmendmentDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "AMENDMENT_ISSUED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAmendment"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Supprimer un brouillon d'avenant",
+        "description": "Seulement un brouillon : un avenant emis se retire. Exige documents.write.",
+        "operationId": "deleteAmendment",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Brouillon supprime"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "AMENDMENT_ISSUED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/amendments/{id}/issue": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Identifiant de l'avenant",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Emettre un avenant",
+        "description": "Fige le contenu chiffre et son empreinte, attribue le numero, previent le client par e-mail. Exige documents.write et budgets.read ; un avenant non chiffre rend 422, sans compte du portail 409 NO_PORTAL_RECIPIENT.",
+        "operationId": "issueAmendment",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Avenant emis",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AmendmentDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "AMENDMENT_ISSUED, NO_PORTAL_RECIPIENT",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/amendments/{id}/withdraw": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Identifiant de l'avenant",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Retirer un avenant",
+        "description": "Un avenant emis sans reponse ne vaut plus ; un nouveau brouillon du ticket le remplacera. Exige documents.write.",
+        "operationId": "withdrawAmendment",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Avenant retire",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AmendmentDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "AMENDMENT_NOT_PENDING",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/amendments/{id}/apply": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Identifiant de l'avenant",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Reporter un avenant sur le projet",
+        "description": "Ajoute les heures aux heures vendues et recule l'echeance des jours de l'avenant, une fois. Exige projects.write et budgets.read ; un avenant non accepte ou deja reporte rend 409 AMENDMENT_NOT_APPLICABLE.",
+        "operationId": "applyAmendment",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Avenant reporte",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AmendmentDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "AMENDMENT_NOT_APPLICABLE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/client/amendments/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Identifiant de l'avenant",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "client"
+        ],
+        "summary": "Page d'un avenant",
+        "description": "Un avenant emis d'un projet du client de l'appelant : contenu chiffre, phrases des deux reponses. Exige documents.read.",
+        "operationId": "getPortalAmendment",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "L'avenant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalAmendment"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/client/amendments/{id}/decision": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Identifiant de l'avenant",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "tags": [
+          "client"
+        ],
+        "summary": "Repondre a un avenant",
+        "description": "Accepte ou refuse (motif exige). Une empreinte ou une phrase qui ne sont plus celles du serveur rendent 409 VERSION_CHANGED ; un avenant retire ou deja tranche, 409 AMENDMENT_NOT_PENDING. Un recu part par e-mail. Exige documents.acknowledge.",
+        "operationId": "decidePortalAmendment",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Reponse enregistree",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalAmendment"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "VERSION_CHANGED, AMENDMENT_NOT_PENDING",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AmendmentDecisionRequest"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -17827,7 +18323,8 @@
               "document_accepted",
               "acceptance_decided",
               "acceptance_tacit",
-              "acceptance_closed"
+              "acceptance_closed",
+              "amendment_decided"
             ]
           },
           "payload": {
@@ -18885,7 +19382,8 @@
               "client_visible",
               "files",
               "pull_requests",
-              "requester"
+              "requester",
+              "amendments"
             ],
             "properties": {
               "description": {
@@ -18953,6 +19451,13 @@
                   }
                 ],
                 "description": "Ouvert par e-mail par quelqu'un sans compte du portail : les réponses lui partent à cette adresse."
+              },
+              "amendments": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/AmendmentSummary"
+                },
+                "description": "Les avenants partis de ce ticket ; montant retire sans budgets.read."
               }
             }
           }
@@ -21738,7 +22243,8 @@
           "site_health",
           "documents",
           "documents_pending",
-          "acceptance_reports"
+          "acceptance_reports",
+          "amendments"
         ],
         "properties": {
           "id": {
@@ -21856,6 +22362,13 @@
               "$ref": "#/components/schemas/PortalAcceptanceSummary"
             },
             "description": "PV de recette emis, vingt au plus."
+          },
+          "amendments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalAmendmentSummary"
+            },
+            "description": "Avenants emis, vingt au plus."
           }
         }
       },
@@ -22111,7 +22624,8 @@
           "reporter",
           "created_at",
           "entries",
-          "files"
+          "files",
+          "amendments"
         ],
         "properties": {
           "id": {
@@ -22183,6 +22697,13 @@
             "items": {
               "$ref": "#/components/schemas/PortalFile"
             }
+          },
+          "amendments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalAmendmentSummary"
+            },
+            "description": "Les avenants emis a partir de cette demande."
           }
         }
       },
@@ -23650,6 +24171,7 @@
               "deliverable",
               "document",
               "acceptance",
+              "amendment",
               "project_waiting"
             ]
           },
@@ -28672,6 +29194,13 @@
           },
           "stage": {
             "$ref": "#/components/schemas/ProjectStage"
+          },
+          "amendments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AmendmentSummary"
+            },
+            "description": "Les vingt derniers avenants, brouillons compris ; montant retire sans budgets.read."
           }
         },
         "required": [
@@ -28682,7 +29211,8 @@
           "client_actions_pending",
           "is_internal",
           "acceptance_reports",
-          "stage"
+          "stage",
+          "amendments"
         ]
       },
       "DocumentAcknowledgement": {
@@ -30088,6 +30618,560 @@
           "missing_delivery",
           "overrides"
         ]
+      },
+      "AmendmentStatus": {
+        "type": "string",
+        "enum": [
+          "brouillon",
+          "en_attente",
+          "accepte",
+          "refuse",
+          "retire"
+        ],
+        "description": "Etat d'un avenant : brouillon, en attente du client, accepte, refuse, retire."
+      },
+      "AmendmentTicket": {
+        "type": "object",
+        "description": "Le ticket d'ou part un avenant.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "numero": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "subject": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "numero",
+          "subject"
+        ]
+      },
+      "AmendmentSummary": {
+        "type": "object",
+        "description": "Un avenant dans une liste.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "numero": {
+            "type": "integer",
+            "nullable": true
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AmendmentStatus"
+          },
+          "amount_cents": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "Montant HT en centimes ; nul sans budgets.read ou non chiffre."
+          },
+          "issued_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "applied_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "ticket": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AmendmentTicket"
+              }
+            ],
+            "nullable": true,
+            "description": "Nul dans la fiche d'un ticket."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "numero",
+          "title",
+          "status",
+          "amount_cents",
+          "issued_at",
+          "decided_at",
+          "applied_at",
+          "ticket",
+          "created_at"
+        ]
+      },
+      "AmendmentDecision": {
+        "type": "object",
+        "description": "Reponse du client a un avenant, telle que l'agence la lit.",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "accepte",
+              "refuse"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor_name": {
+            "type": "string"
+          },
+          "actor_email": {
+            "type": "string"
+          },
+          "statement": {
+            "type": "string",
+            "description": "Phrase validee ; vide sans budgets.read, elle porte le montant."
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Motif d'un refus."
+          },
+          "ip": {
+            "type": "string",
+            "description": "Vide sans documents.manage."
+          },
+          "user_agent": {
+            "type": "string",
+            "description": "Vide sans documents.manage."
+          }
+        },
+        "required": [
+          "decision",
+          "at",
+          "actor_name",
+          "actor_email",
+          "statement",
+          "sha256",
+          "reason",
+          "ip",
+          "user_agent"
+        ]
+      },
+      "AmendmentApplyPreview": {
+        "type": "object",
+        "description": "Ce que le report ferait au projet.",
+        "properties": {
+          "hours_sold_before": {
+            "type": "number"
+          },
+          "hours_sold_after": {
+            "type": "number"
+          },
+          "due_on_before": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "due_on_after": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          }
+        },
+        "required": [
+          "hours_sold_before",
+          "hours_sold_after",
+          "due_on_before",
+          "due_on_after"
+        ]
+      },
+      "AmendmentDetail": {
+        "type": "object",
+        "description": "Ecran d'un avenant, cote agence. Sans budgets.read, montant et heures sont retires de la reponse.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "numero": {
+            "type": "integer",
+            "nullable": true
+          },
+          "title": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AmendmentStatus"
+          },
+          "project": {
+            "$ref": "#/components/schemas/DeliverableRef"
+          },
+          "client": {
+            "$ref": "#/components/schemas/DeliverableRef"
+          },
+          "is_internal": {
+            "type": "boolean"
+          },
+          "ticket": {
+            "$ref": "#/components/schemas/AmendmentTicket"
+          },
+          "amount_cents": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "Montant HT en centimes ; nul sans budgets.read ou non chiffre."
+          },
+          "hours_added": {
+            "type": "number",
+            "nullable": true,
+            "description": "Heures vendues en plus ; nul sans budgets.read ou sans heures."
+          },
+          "budget_hidden": {
+            "type": "boolean",
+            "description": "Le montant et les heures sont caches a l'appelant."
+          },
+          "delay_days": {
+            "type": "integer"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Empreinte du contenu fige ; vide au brouillon."
+          },
+          "issued_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "withdrawn_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "applied_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "decision": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AmendmentDecision"
+              }
+            ],
+            "nullable": true
+          },
+          "apply": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AmendmentApplyPreview"
+              }
+            ],
+            "nullable": true,
+            "description": "Accepte, pas encore reporte, et budgets.read : ce que le report ferait."
+          },
+          "portal_recipients": {
+            "type": "integer"
+          },
+          "replaces_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Avenant retire ou refuse que celui-ci remplace."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "numero",
+          "title",
+          "scope",
+          "status",
+          "project",
+          "client",
+          "is_internal",
+          "ticket",
+          "amount_cents",
+          "hours_added",
+          "budget_hidden",
+          "delay_days",
+          "sha256",
+          "issued_at",
+          "withdrawn_at",
+          "decided_at",
+          "applied_at",
+          "decision",
+          "apply",
+          "portal_recipients",
+          "replaces_id",
+          "created_at"
+        ]
+      },
+      "UpdateAmendment": {
+        "type": "object",
+        "description": "Modification d'un brouillon ; un champ absent garde sa valeur. Montant et heures demandent budgets.read.",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "amount_cents": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Montant HT en centimes."
+          },
+          "hours_added": {
+            "type": "number",
+            "description": "Heures vendues en plus ; 0 les retire."
+          },
+          "delay_days": {
+            "type": "integer",
+            "description": "Allongement du delai, en jours."
+          }
+        }
+      },
+      "PortalAmendmentSummary": {
+        "type": "object",
+        "description": "Un avenant emis, dans une liste du portail.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "numero": {
+            "type": "integer",
+            "nullable": true
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AmendmentStatus"
+          },
+          "amount_cents": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "issued_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "numero",
+          "title",
+          "status",
+          "amount_cents",
+          "issued_at",
+          "decided_at"
+        ]
+      },
+      "PortalAmendment": {
+        "type": "object",
+        "description": "Page d'un avenant sur le portail.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "numero": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AmendmentStatus"
+          },
+          "project": {
+            "$ref": "#/components/schemas/DeliverableRef"
+          },
+          "client_name": {
+            "type": "string"
+          },
+          "ticket": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AmendmentTicket"
+              }
+            ],
+            "nullable": true,
+            "description": "Nul quand le ticket n'est pas visible du client."
+          },
+          "amount_cents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "hours_added": {
+            "type": "number",
+            "nullable": true
+          },
+          "delay_days": {
+            "type": "integer"
+          },
+          "issued_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "statements": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalAmendmentStatements"
+              }
+            ],
+            "nullable": true,
+            "description": "En attente seulement."
+          },
+          "decision": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalAmendmentDecision"
+              }
+            ],
+            "nullable": true
+          },
+          "withdrawn_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "numero",
+          "title",
+          "scope",
+          "status",
+          "project",
+          "client_name",
+          "ticket",
+          "amount_cents",
+          "hours_added",
+          "delay_days",
+          "issued_at",
+          "sha256",
+          "statements",
+          "decision",
+          "withdrawn_at"
+        ]
+      },
+      "PortalAmendmentStatements": {
+        "type": "object",
+        "description": "Phrases des deux reponses, composees par le serveur.",
+        "properties": {
+          "accepte": {
+            "type": "string"
+          },
+          "refuse": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "accepte",
+          "refuse"
+        ]
+      },
+      "PortalAmendmentDecision": {
+        "type": "object",
+        "description": "Reponse donnee a un avenant.",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "accepte",
+              "refuse"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor_name": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "at",
+          "actor_name",
+          "mine",
+          "reason"
+        ]
+      },
+      "AmendmentDecisionRequest": {
+        "type": "object",
+        "required": [
+          "decision",
+          "sha256",
+          "statement"
+        ],
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "accepte",
+              "refuse"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "description": "Motif, exige pour un refus."
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Empreinte affichee, en hexadecimal."
+          },
+          "statement": {
+            "type": "string",
+            "description": "La phrase affichee pour cette reponse. Une phrase qui n'est plus celle du serveur rend 409 VERSION_CHANGED."
+          }
+        }
       }
     }
   }

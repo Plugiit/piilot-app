@@ -302,7 +302,7 @@ ORDER BY d.created_at, d.id, v.numero
 LIMIT 1000;
 
 -- name: ListEvidenceAcknowledgements :many
-SELECT a.id, a.at, a.document_version_id, a.acceptance_report_id, a.decision, a.content_sha256, a.statement, a.input,
+SELECT a.id, a.at, a.document_version_id, a.acceptance_report_id, a.amendment_id, a.decision, a.content_sha256, a.statement, a.input,
        a.actor_email, a.actor_name, a.client_name, a.ip, a.user_agent
 FROM acknowledgements a
 WHERE a.project_id = sqlc.arg('project_id')

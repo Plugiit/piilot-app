@@ -110,6 +110,9 @@ type PortalProjectDetail struct {
 	// Les PV de recette emis (vingt au plus) : un en attente compte dans
 	// documents_pending.
 	AcceptanceReports []PortalAcceptanceSummary `json:"acceptance_reports"`
+	// Les avenants emis (vingt au plus) : un en attente compte dans
+	// documents_pending.
+	Amendments []PortalAmendmentSummary `json:"amendments"`
 	// La derniere mise en ligne connue, nulle s'il n'y en a pas eu.
 	LastDeployment *Deployment `json:"last_deployment"`
 	// Ce qui vient : le prochain jalon, ce qui attend le client, ou en est
@@ -285,6 +288,10 @@ func (s *PortalService) Project(ctx context.Context, userID, projectID uuid.UUID
 	if err != nil {
 		return PortalProjectDetail{}, err
 	}
+	amendments, err := portalProjectAmendments(ctx, s.q, projectID)
+	if err != nil {
+		return PortalProjectDetail{}, err
+	}
 
 	today := agencyToday(time.Now())
 	out := PortalProjectDetail{
@@ -304,6 +311,7 @@ func (s *PortalService) Project(ctx context.Context, userID, projectID uuid.UUID
 		Documents:           make([]PortalDocumentItem, 0, len(documents)),
 		DocumentsPending:    int(row.ClientActionsPending),
 		AcceptanceReports:   reports,
+		Amendments:          amendments,
 		NextStep: PortalNextStep{
 			DeliverablesPending: int(row.DeliverablesPending),
 			TasksDone:           int(row.TasksDone),
