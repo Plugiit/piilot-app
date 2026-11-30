@@ -565,21 +565,21 @@ l'appeler. Je propose de faire comme les compteurs, dont la règle tient en un
 seul endroit qu'aucun chemin d'écriture ne peut oublier :
 
 ```sql
--- Ce qui manque pour qu'un projet se trouve dans l'etape `target`.
+-- Ce qui manque pour qu'un projet se trouve dans l'etape `stage`.
 -- Une seule definition, lue par le declencheur (qui bloque) et par l'ecran
--- (qui affiche la liste).
-CREATE FUNCTION project_stage_missing(project projects, target text)
+-- (qui affiche la liste). Les arguments sont les valeurs a venir : un
+-- passage qui pose en meme temps le statut et la reponse sur les donnees
+-- personnelles se juge sur les deux, et un projet pas encore cree aussi.
+CREATE FUNCTION project_stage_missing(target uuid, internal boolean, personal boolean, stage text)
 RETURNS text[] LANGUAGE sql STABLE AS $$
     SELECT CASE
-        WHEN project.is_internal OR target NOT IN ('production', 'livre', 'hebergement')
-            THEN '{}'::text[]
+        WHEN internal OR stage NOT IN ('production', 'livre', 'hebergement') THEN '{}'::text[]
         ELSE array_remove(ARRAY[
-            CASE WHEN NOT project_document_accepted(project.id, 'devis') THEN 'devis' END,
-            CASE WHEN NOT project_document_accepted(project.id, 'cahier_des_charges') THEN 'cahier_des_charges' END,
-            CASE WHEN project.personal_data IS NULL THEN 'donnees_personnelles'
-                 WHEN project.personal_data AND NOT project_document_accepted(project.id, 'dpa') THEN 'dpa' END,
-            CASE WHEN target IN ('livre', 'hebergement')
-                  AND NOT project_acceptance_granted(project.id) THEN 'pv_recette' END
+            CASE WHEN NOT project_document_accepted(target, 'devis') THEN 'devis' END,
+            CASE WHEN NOT project_document_accepted(target, 'cahier_des_charges') THEN 'cahier_des_charges' END,
+            CASE WHEN personal IS NULL THEN 'donnees_personnelles'
+                 WHEN personal AND NOT project_document_accepted(target, 'dpa') THEN 'dpa' END,
+            CASE WHEN stage IN ('livre', 'hebergement') AND NOT project_acceptance_granted(target) THEN 'pv_recette' END
         ], NULL)
     END;
 $$;
@@ -618,7 +618,7 @@ BEGIN
         RETURN NEW;
     END IF;
 
-    missing := project_stage_missing(NEW, NEW.status);
+    missing := project_stage_missing(NEW.id, NEW.is_internal, NEW.personal_data, NEW.status);
     IF cardinality(missing) = 0
        OR current_setting('piilot.stage_override', true) = NEW.id::text THEN
         RETURN NEW;
@@ -651,9 +651,11 @@ FOR EACH ROW EXECUTE FUNCTION projects_stage_gate();
   Le journal d'audit reçoit `project.stage_override` par la table
   `auditRules`.
 - **Import CSV.** Un projet importé dans une étape gardée reçoit une
-  dérogation au motif « Import CSV n° … », écrite par l'import lui-même. Les
-  projets historiques passent, et la trace reste. L'import fixe l'identifiant
-  du projet avant l'insertion, pour que le réglage puisse le désigner.
+  dérogation au motif « Import CSV n° … » (les huit premiers caractères de
+  l'identifiant de l'import), écrite par l'import lui-même, au nom de qui l'a
+  lancé. Les projets historiques passent, et la trace reste. L'import fixe
+  l'identifiant du projet avant l'insertion, pour que le réglage puisse le
+  désigner ; la création par le formulaire fait de même.
 - **Ce qui ne bloque jamais** : les projets internes, les passages vers
   `cadrage` ou `attente`, la cession de droits (aucun type n'est exigé en
   dehors du devis, du cahier des charges, du DPA et du PV).
@@ -725,7 +727,7 @@ l'écran n'en montre qu'une partie.
 | | `DELETE /admin/amendments/:id` | `documents.write` | Brouillon seulement |
 | **Changement d'étape** (en-tête du projet, paramètres) | `PATCH /admin/projects/:id` | `projects.write` (+ `documents.manage` si `stage_override_reason`) | Champs ajoutés : `stage_override_reason`, `personal_data`. 409 `STAGE_BLOCKED` avec les manques |
 | | `POST /admin/projects` | idem | Même règle à la création |
-| | `GET /admin/projects/:id` | `projects.read` | Ajoute `stage_missing` (pour l'étape suivante) et `client_actions_pending` |
+| | `GET /admin/projects/:id` | `projects.read` | Ajoute `personal_data` et `client_actions_pending`. Les manques par étape sont dans l'onglet Documents (`stage`) et dans le 409 d'un passage refusé |
 | **Liste des projets** | `GET /admin/projects` | `projects.read` | Ajoute `client_actions_pending` |
 | **Paramètres > Documents** `/parametres/documents` | `GET`, `PUT /admin/documents/settings` (montée avant `/:id`) | `documents.manage` | Relances, délai de recette tacite, garantie. Le serveur refuse une relance à moins de 2 jours de l'échéance |
 
