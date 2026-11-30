@@ -217,16 +217,107 @@ SELECT EXISTS (SELECT 1 FROM projects WHERE id = sqlc.arg('id') AND deleted_at I
 -- name: PortalUptimeSites :many
 -- Les sites de production surveilles des projets du client, module actif,
 -- et leurs agregats depuis une date : la disponibilite du portail. Un releve
--- manque ne compte ni pour ni contre.
-SELECT m.id, m.name, m.url, m.hostname, m.status, l.project_id,
+-- manque ne compte ni pour ni contre. Le certificat nourrit la pastille du
+-- bandeau.
+SELECT m.id, m.name, m.url, m.hostname, m.status, m.cert_days, m.cert_valid, m.last_seen_at, l.project_id,
        coalesce(sum(d.checks_up), 0)::bigint AS checks_up,
        coalesce(sum(d.checks_down), 0)::bigint AS checks_down
 FROM project_uptime_monitors l
 JOIN uptime_monitors m ON m.id = l.monitor_id AND m.present
-JOIN projects p ON p.id = l.project_id AND p.deleted_at IS NULL
+JOIN projects p ON p.id = l.project_id AND p.deleted_at IS NULL AND NOT p.is_internal
 JOIN uptime_settings s ON s.id = 1 AND s.enabled
 LEFT JOIN uptime_daily d ON d.monitor_id = m.id AND d.day >= sqlc.arg('since')::date
 WHERE p.client_id = sqlc.arg('client_id') AND l.environment = 'prod'
-GROUP BY m.id, m.name, m.url, m.hostname, m.status, l.project_id
+GROUP BY m.id, m.name, m.url, m.hostname, m.status, m.cert_days, m.cert_valid, m.last_seen_at, l.project_id
 ORDER BY lower(m.name), m.id, l.project_id
 LIMIT 50;
+
+-- name: CountPortalMonthIncidents :many
+-- Les incidents qui touchent le mois, par site : la pastille du portail.
+-- L'index uptime_incidents_month borne la lecture aux incidents finis depuis
+-- le debut du mois ou en cours : quelques lignes par site, jamais
+-- l'historique.
+SELECT monitor_id, count(*)::integer AS incidents
+FROM uptime_incidents
+WHERE monitor_id = ANY (sqlc.arg('monitor_ids')::uuid[])
+  AND coalesce(ended_at, 'infinity'::timestamptz) >= sqlc.arg('since')::timestamptz
+  AND started_at < sqlc.arg('until')::timestamptz
+GROUP BY monitor_id;
+
+-- name: ListPortalMonthIncidents :many
+-- Une page des incidents du mois pour des sites, les plus recents d'abord,
+-- meme commences le mois precedent.
+SELECT i.id, m.name AS monitor_name, i.started_at, i.ended_at, i.duration_seconds, i.message
+FROM uptime_incidents i
+JOIN uptime_monitors m ON m.id = i.monitor_id
+WHERE i.monitor_id = ANY (sqlc.arg('monitor_ids')::uuid[])
+  AND coalesce(i.ended_at, 'infinity'::timestamptz) >= sqlc.arg('since')::timestamptz
+  AND i.started_at < sqlc.arg('until')::timestamptz
+ORDER BY i.started_at DESC
+LIMIT sqlc.arg('lim') OFFSET sqlc.arg('off');
+
+-- name: PortalHealthSites :many
+-- Les sites de production surveilles d'un projet du client, module actif :
+-- la page « Sante du site ». Rien pour le projet d'un autre client, ni pour
+-- un projet interne : c'est le controle d'acces.
+SELECT m.id, m.name, m.url, m.status, m.cert_days, m.cert_valid, m.last_seen_at, p.name AS project_name
+FROM project_uptime_monitors l
+JOIN uptime_monitors m ON m.id = l.monitor_id AND m.present
+JOIN projects p ON p.id = l.project_id AND p.deleted_at IS NULL AND NOT p.is_internal
+JOIN uptime_settings s ON s.id = 1 AND s.enabled
+WHERE l.project_id = sqlc.arg('project_id') AND p.client_id = sqlc.arg('client_id') AND l.environment = 'prod'
+ORDER BY lower(m.name), m.id
+LIMIT 10;
+
+-- name: PortalProjectHasSiteHealth :one
+-- La page « Sante du site » existe : module actif et site de production
+-- surveille. Le drapeau de la fiche projet, comme les statistiques.
+SELECT EXISTS (
+    SELECT 1 FROM project_uptime_monitors l
+    JOIN uptime_monitors m ON m.id = l.monitor_id AND m.present
+    JOIN uptime_settings s ON s.id = 1 AND s.enabled
+    WHERE l.project_id = sqlc.arg('project_id') AND l.environment = 'prod'
+);
+
+-- name: ListUptimeDaysOf :many
+-- Les jours de la fenetre pour quelques sites : la frise de la page.
+SELECT monitor_id, day, checks_up, checks_down
+FROM uptime_daily
+WHERE monitor_id = ANY (sqlc.arg('monitor_ids')::uuid[]) AND day >= sqlc.arg('since')::date
+ORDER BY day
+LIMIT 400;
+
+-- name: ListUptimeIncidentsToAlert :many
+-- Les incidents que l'alerte n'a pas encore traites, les plus anciens
+-- d'abord.
+SELECT i.id, i.monitor_id, i.started_at, i.ended_at, i.message, i.created_at, m.name AS monitor_name
+FROM uptime_incidents i
+JOIN uptime_monitors m ON m.id = i.monitor_id
+WHERE i.alerted_at IS NULL
+ORDER BY i.created_at
+LIMIT 50;
+
+-- name: UptimeAlertProject :one
+-- Le projet a prevenir pour un site : celui qui l'a en production. Un site
+-- partage par deux projets — le chantier, puis sa maintenance — designe le
+-- plus recent, celui que l'equipe suit aujourd'hui.
+SELECT p.id, p.name
+FROM project_uptime_monitors l
+JOIN projects p ON p.id = l.project_id AND p.deleted_at IS NULL
+WHERE l.monitor_id = sqlc.arg('monitor_id') AND l.environment = 'prod'
+ORDER BY p.created_at DESC
+LIMIT 1;
+
+-- name: LockUptimeMonitorAlert :one
+-- La derniere alerte du site, relue sous verrou en tete de transaction : le
+-- site se verrouille avant l'incident, dans l'ordre du webhook et de la
+-- releve, et deux passages concurrents ne previennent pas deux fois.
+SELECT last_alert_at FROM uptime_monitors WHERE id = sqlc.arg('id') FOR UPDATE;
+
+-- name: MarkUptimeIncidentAlerted :execrows
+-- Zero ligne : une autre instance l'a traite entre-temps.
+UPDATE uptime_incidents SET alerted_at = sqlc.arg('at')
+WHERE id = sqlc.arg('id') AND alerted_at IS NULL;
+
+-- name: MarkUptimeMonitorAlerted :exec
+UPDATE uptime_monitors SET last_alert_at = sqlc.arg('at') WHERE id = sqlc.arg('id');

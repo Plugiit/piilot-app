@@ -99,6 +99,50 @@ func (q *Queries) CloseUptimeIncident(ctx context.Context, arg CloseUptimeIncide
 	return err
 }
 
+const countPortalMonthIncidents = `-- name: CountPortalMonthIncidents :many
+SELECT monitor_id, count(*)::integer AS incidents
+FROM uptime_incidents
+WHERE monitor_id = ANY ($1::uuid[])
+  AND coalesce(ended_at, 'infinity'::timestamptz) >= $2::timestamptz
+  AND started_at < $3::timestamptz
+GROUP BY monitor_id
+`
+
+type CountPortalMonthIncidentsParams struct {
+	MonitorIds []uuid.UUID `json:"monitor_ids"`
+	Since      time.Time   `json:"since"`
+	Until      time.Time   `json:"until"`
+}
+
+type CountPortalMonthIncidentsRow struct {
+	MonitorID uuid.UUID `json:"monitor_id"`
+	Incidents int32     `json:"incidents"`
+}
+
+// Les incidents qui touchent le mois, par site : la pastille du portail.
+// L'index uptime_incidents_month borne la lecture aux incidents finis depuis
+// le debut du mois ou en cours : quelques lignes par site, jamais
+// l'historique.
+func (q *Queries) CountPortalMonthIncidents(ctx context.Context, arg CountPortalMonthIncidentsParams) ([]CountPortalMonthIncidentsRow, error) {
+	rows, err := q.db.Query(ctx, countPortalMonthIncidents, arg.MonitorIds, arg.Since, arg.Until)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountPortalMonthIncidentsRow{}
+	for rows.Next() {
+		var i CountPortalMonthIncidentsRow
+		if err := rows.Scan(&i.MonitorID, &i.Incidents); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countUptimeIncidents = `-- name: CountUptimeIncidents :one
 SELECT count(*)::integer FROM uptime_incidents
 WHERE $1::uuid[] IS NULL OR monitor_id = ANY ($1::uuid[])
@@ -218,6 +262,69 @@ type InsertProjectUptimeMonitorParams struct {
 func (q *Queries) InsertProjectUptimeMonitor(ctx context.Context, arg InsertProjectUptimeMonitorParams) error {
 	_, err := q.db.Exec(ctx, insertProjectUptimeMonitor, arg.ProjectID, arg.MonitorID, arg.Environment)
 	return err
+}
+
+const listPortalMonthIncidents = `-- name: ListPortalMonthIncidents :many
+SELECT i.id, m.name AS monitor_name, i.started_at, i.ended_at, i.duration_seconds, i.message
+FROM uptime_incidents i
+JOIN uptime_monitors m ON m.id = i.monitor_id
+WHERE i.monitor_id = ANY ($1::uuid[])
+  AND coalesce(i.ended_at, 'infinity'::timestamptz) >= $2::timestamptz
+  AND i.started_at < $3::timestamptz
+ORDER BY i.started_at DESC
+LIMIT $5 OFFSET $4
+`
+
+type ListPortalMonthIncidentsParams struct {
+	MonitorIds []uuid.UUID `json:"monitor_ids"`
+	Since      time.Time   `json:"since"`
+	Until      time.Time   `json:"until"`
+	Off        int32       `json:"off"`
+	Lim        int32       `json:"lim"`
+}
+
+type ListPortalMonthIncidentsRow struct {
+	ID              uuid.UUID  `json:"id"`
+	MonitorName     string     `json:"monitor_name"`
+	StartedAt       time.Time  `json:"started_at"`
+	EndedAt         *time.Time `json:"ended_at"`
+	DurationSeconds *int32     `json:"duration_seconds"`
+	Message         string     `json:"message"`
+}
+
+// Une page des incidents du mois pour des sites, les plus recents d'abord,
+// meme commences le mois precedent.
+func (q *Queries) ListPortalMonthIncidents(ctx context.Context, arg ListPortalMonthIncidentsParams) ([]ListPortalMonthIncidentsRow, error) {
+	rows, err := q.db.Query(ctx, listPortalMonthIncidents,
+		arg.MonitorIds,
+		arg.Since,
+		arg.Until,
+		arg.Off,
+		arg.Lim,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPortalMonthIncidentsRow{}
+	for rows.Next() {
+		var i ListPortalMonthIncidentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MonitorName,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.DurationSeconds,
+			&i.Message,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listProjectUptimeDays = `-- name: ListProjectUptimeDays :many
@@ -343,6 +450,52 @@ func (q *Queries) ListProjectUptimeMonitors(ctx context.Context, arg ListProject
 	return items, nil
 }
 
+const listUptimeDaysOf = `-- name: ListUptimeDaysOf :many
+SELECT monitor_id, day, checks_up, checks_down
+FROM uptime_daily
+WHERE monitor_id = ANY ($1::uuid[]) AND day >= $2::date
+ORDER BY day
+LIMIT 400
+`
+
+type ListUptimeDaysOfParams struct {
+	MonitorIds []uuid.UUID `json:"monitor_ids"`
+	Since      time.Time   `json:"since"`
+}
+
+type ListUptimeDaysOfRow struct {
+	MonitorID  uuid.UUID `json:"monitor_id"`
+	Day        time.Time `json:"day"`
+	ChecksUp   int32     `json:"checks_up"`
+	ChecksDown int32     `json:"checks_down"`
+}
+
+// Les jours de la fenetre pour quelques sites : la frise de la page.
+func (q *Queries) ListUptimeDaysOf(ctx context.Context, arg ListUptimeDaysOfParams) ([]ListUptimeDaysOfRow, error) {
+	rows, err := q.db.Query(ctx, listUptimeDaysOf, arg.MonitorIds, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUptimeDaysOfRow{}
+	for rows.Next() {
+		var i ListUptimeDaysOfRow
+		if err := rows.Scan(
+			&i.MonitorID,
+			&i.Day,
+			&i.ChecksUp,
+			&i.ChecksDown,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUptimeIncidents = `-- name: ListUptimeIncidents :many
 SELECT i.id, i.monitor_id, m.name AS monitor_name, i.started_at, i.ended_at, i.duration_seconds, i.message, i.source
 FROM uptime_incidents i
@@ -388,6 +541,55 @@ func (q *Queries) ListUptimeIncidents(ctx context.Context, arg ListUptimeInciden
 			&i.DurationSeconds,
 			&i.Message,
 			&i.Source,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUptimeIncidentsToAlert = `-- name: ListUptimeIncidentsToAlert :many
+SELECT i.id, i.monitor_id, i.started_at, i.ended_at, i.message, i.created_at, m.name AS monitor_name
+FROM uptime_incidents i
+JOIN uptime_monitors m ON m.id = i.monitor_id
+WHERE i.alerted_at IS NULL
+ORDER BY i.created_at
+LIMIT 50
+`
+
+type ListUptimeIncidentsToAlertRow struct {
+	ID          uuid.UUID  `json:"id"`
+	MonitorID   uuid.UUID  `json:"monitor_id"`
+	StartedAt   time.Time  `json:"started_at"`
+	EndedAt     *time.Time `json:"ended_at"`
+	Message     string     `json:"message"`
+	CreatedAt   time.Time  `json:"created_at"`
+	MonitorName string     `json:"monitor_name"`
+}
+
+// Les incidents que l'alerte n'a pas encore traites, les plus anciens
+// d'abord.
+func (q *Queries) ListUptimeIncidentsToAlert(ctx context.Context) ([]ListUptimeIncidentsToAlertRow, error) {
+	rows, err := q.db.Query(ctx, listUptimeIncidentsToAlert)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUptimeIncidentsToAlertRow{}
+	for rows.Next() {
+		var i ListUptimeIncidentsToAlertRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.MonitorID,
+			&i.StartedAt,
+			&i.EndedAt,
+			&i.Message,
+			&i.CreatedAt,
+			&i.MonitorName,
 		); err != nil {
 			return nil, err
 		}
@@ -495,6 +697,53 @@ func (q *Queries) ListUptimeMonitors(ctx context.Context, arg ListUptimeMonitors
 	return items, nil
 }
 
+const lockUptimeMonitorAlert = `-- name: LockUptimeMonitorAlert :one
+SELECT last_alert_at FROM uptime_monitors WHERE id = $1 FOR UPDATE
+`
+
+// La derniere alerte du site, relue sous verrou en tete de transaction : le
+// site se verrouille avant l'incident, dans l'ordre du webhook et de la
+// releve, et deux passages concurrents ne previennent pas deux fois.
+func (q *Queries) LockUptimeMonitorAlert(ctx context.Context, id uuid.UUID) (*time.Time, error) {
+	row := q.db.QueryRow(ctx, lockUptimeMonitorAlert, id)
+	var last_alert_at *time.Time
+	err := row.Scan(&last_alert_at)
+	return last_alert_at, err
+}
+
+const markUptimeIncidentAlerted = `-- name: MarkUptimeIncidentAlerted :execrows
+UPDATE uptime_incidents SET alerted_at = $1
+WHERE id = $2 AND alerted_at IS NULL
+`
+
+type MarkUptimeIncidentAlertedParams struct {
+	At *time.Time `json:"at"`
+	ID uuid.UUID  `json:"id"`
+}
+
+// Zero ligne : une autre instance l'a traite entre-temps.
+func (q *Queries) MarkUptimeIncidentAlerted(ctx context.Context, arg MarkUptimeIncidentAlertedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, markUptimeIncidentAlerted, arg.At, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const markUptimeMonitorAlerted = `-- name: MarkUptimeMonitorAlerted :exec
+UPDATE uptime_monitors SET last_alert_at = $1 WHERE id = $2
+`
+
+type MarkUptimeMonitorAlertedParams struct {
+	At *time.Time `json:"at"`
+	ID uuid.UUID  `json:"id"`
+}
+
+func (q *Queries) MarkUptimeMonitorAlerted(ctx context.Context, arg MarkUptimeMonitorAlertedParams) error {
+	_, err := q.db.Exec(ctx, markUptimeMonitorAlerted, arg.At, arg.ID)
+	return err
+}
+
 const markUptimeMonitorsAbsent = `-- name: MarkUptimeMonitorsAbsent :exec
 UPDATE uptime_monitors SET present = false
 WHERE provider = $1 AND present AND NOT (id = ANY ($2::uuid[]))
@@ -547,17 +796,94 @@ func (q *Queries) OpenUptimeIncident(ctx context.Context, arg OpenUptimeIncident
 	return err
 }
 
+const portalHealthSites = `-- name: PortalHealthSites :many
+SELECT m.id, m.name, m.url, m.status, m.cert_days, m.cert_valid, m.last_seen_at, p.name AS project_name
+FROM project_uptime_monitors l
+JOIN uptime_monitors m ON m.id = l.monitor_id AND m.present
+JOIN projects p ON p.id = l.project_id AND p.deleted_at IS NULL AND NOT p.is_internal
+JOIN uptime_settings s ON s.id = 1 AND s.enabled
+WHERE l.project_id = $1 AND p.client_id = $2 AND l.environment = 'prod'
+ORDER BY lower(m.name), m.id
+LIMIT 10
+`
+
+type PortalHealthSitesParams struct {
+	ProjectID uuid.UUID `json:"project_id"`
+	ClientID  uuid.UUID `json:"client_id"`
+}
+
+type PortalHealthSitesRow struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	Url         string    `json:"url"`
+	Status      int16     `json:"status"`
+	CertDays    *int32    `json:"cert_days"`
+	CertValid   *bool     `json:"cert_valid"`
+	LastSeenAt  time.Time `json:"last_seen_at"`
+	ProjectName string    `json:"project_name"`
+}
+
+// Les sites de production surveilles d'un projet du client, module actif :
+// la page « Sante du site ». Rien pour le projet d'un autre client, ni pour
+// un projet interne : c'est le controle d'acces.
+func (q *Queries) PortalHealthSites(ctx context.Context, arg PortalHealthSitesParams) ([]PortalHealthSitesRow, error) {
+	rows, err := q.db.Query(ctx, portalHealthSites, arg.ProjectID, arg.ClientID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PortalHealthSitesRow{}
+	for rows.Next() {
+		var i PortalHealthSitesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Url,
+			&i.Status,
+			&i.CertDays,
+			&i.CertValid,
+			&i.LastSeenAt,
+			&i.ProjectName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const portalProjectHasSiteHealth = `-- name: PortalProjectHasSiteHealth :one
+SELECT EXISTS (
+    SELECT 1 FROM project_uptime_monitors l
+    JOIN uptime_monitors m ON m.id = l.monitor_id AND m.present
+    JOIN uptime_settings s ON s.id = 1 AND s.enabled
+    WHERE l.project_id = $1 AND l.environment = 'prod'
+)
+`
+
+// La page « Sante du site » existe : module actif et site de production
+// surveille. Le drapeau de la fiche projet, comme les statistiques.
+func (q *Queries) PortalProjectHasSiteHealth(ctx context.Context, projectID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, portalProjectHasSiteHealth, projectID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const portalUptimeSites = `-- name: PortalUptimeSites :many
-SELECT m.id, m.name, m.url, m.hostname, m.status, l.project_id,
+SELECT m.id, m.name, m.url, m.hostname, m.status, m.cert_days, m.cert_valid, m.last_seen_at, l.project_id,
        coalesce(sum(d.checks_up), 0)::bigint AS checks_up,
        coalesce(sum(d.checks_down), 0)::bigint AS checks_down
 FROM project_uptime_monitors l
 JOIN uptime_monitors m ON m.id = l.monitor_id AND m.present
-JOIN projects p ON p.id = l.project_id AND p.deleted_at IS NULL
+JOIN projects p ON p.id = l.project_id AND p.deleted_at IS NULL AND NOT p.is_internal
 JOIN uptime_settings s ON s.id = 1 AND s.enabled
 LEFT JOIN uptime_daily d ON d.monitor_id = m.id AND d.day >= $1::date
 WHERE p.client_id = $2 AND l.environment = 'prod'
-GROUP BY m.id, m.name, m.url, m.hostname, m.status, l.project_id
+GROUP BY m.id, m.name, m.url, m.hostname, m.status, m.cert_days, m.cert_valid, m.last_seen_at, l.project_id
 ORDER BY lower(m.name), m.id, l.project_id
 LIMIT 50
 `
@@ -573,6 +899,9 @@ type PortalUptimeSitesRow struct {
 	Url        string    `json:"url"`
 	Hostname   string    `json:"hostname"`
 	Status     int16     `json:"status"`
+	CertDays   *int32    `json:"cert_days"`
+	CertValid  *bool     `json:"cert_valid"`
+	LastSeenAt time.Time `json:"last_seen_at"`
 	ProjectID  uuid.UUID `json:"project_id"`
 	ChecksUp   int64     `json:"checks_up"`
 	ChecksDown int64     `json:"checks_down"`
@@ -580,7 +909,8 @@ type PortalUptimeSitesRow struct {
 
 // Les sites de production surveilles des projets du client, module actif,
 // et leurs agregats depuis une date : la disponibilite du portail. Un releve
-// manque ne compte ni pour ni contre.
+// manque ne compte ni pour ni contre. Le certificat nourrit la pastille du
+// bandeau.
 func (q *Queries) PortalUptimeSites(ctx context.Context, arg PortalUptimeSitesParams) ([]PortalUptimeSitesRow, error) {
 	rows, err := q.db.Query(ctx, portalUptimeSites, arg.Since, arg.ClientID)
 	if err != nil {
@@ -596,6 +926,9 @@ func (q *Queries) PortalUptimeSites(ctx context.Context, arg PortalUptimeSitesPa
 			&i.Url,
 			&i.Hostname,
 			&i.Status,
+			&i.CertDays,
+			&i.CertValid,
+			&i.LastSeenAt,
 			&i.ProjectID,
 			&i.ChecksUp,
 			&i.ChecksDown,
@@ -747,6 +1080,30 @@ func (q *Queries) UpsertUptimeMonitor(ctx context.Context, arg UpsertUptimeMonit
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const uptimeAlertProject = `-- name: UptimeAlertProject :one
+SELECT p.id, p.name
+FROM project_uptime_monitors l
+JOIN projects p ON p.id = l.project_id AND p.deleted_at IS NULL
+WHERE l.monitor_id = $1 AND l.environment = 'prod'
+ORDER BY p.created_at DESC
+LIMIT 1
+`
+
+type UptimeAlertProjectRow struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+}
+
+// Le projet a prevenir pour un site : celui qui l'a en production. Un site
+// partage par deux projets — le chantier, puis sa maintenance — designe le
+// plus recent, celui que l'equipe suit aujourd'hui.
+func (q *Queries) UptimeAlertProject(ctx context.Context, monitorID uuid.UUID) (UptimeAlertProjectRow, error) {
+	row := q.db.QueryRow(ctx, uptimeAlertProject, monitorID)
+	var i UptimeAlertProjectRow
+	err := row.Scan(&i.ID, &i.Name)
+	return i, err
 }
 
 const uptimeMonitorsExist = `-- name: UptimeMonitorsExist :one

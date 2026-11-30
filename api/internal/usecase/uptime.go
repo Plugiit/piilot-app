@@ -35,8 +35,11 @@ type UptimeService struct {
 	env      config.UptimeEnv
 	sealKey  []byte
 	hookBase string
-	client   *http.Client
-	log      *slog.Logger
+	// L'alerte d'un incident part aussi par e-mail quand l'envoi est
+	// configure ; la cloche, toujours.
+	canSend bool
+	client  *http.Client
+	log     *slog.Logger
 }
 
 // ErrUptimeForbidden : le jeton du webhook ne correspond pas.
@@ -51,11 +54,12 @@ const (
 	maxProjectSites = 10
 )
 
-// NewUptimeService construit le service.
-func NewUptimeService(pool *pgxpool.Pool, env config.UptimeEnv, secret []byte, hookBase string, log *slog.Logger) *UptimeService {
+// NewUptimeService construit le service. hookBase est l'adresse de
+// l'application : celle du webhook, et des liens des alertes.
+func NewUptimeService(pool *pgxpool.Pool, env config.UptimeEnv, secret []byte, hookBase string, canSend bool, log *slog.Logger) *UptimeService {
 	return &UptimeService{
 		pool: pool, q: db.New(pool), env: env, sealKey: security.DeriveKey(secret, "uptime-api-key"),
-		hookBase: strings.TrimRight(hookBase, "/"), client: &http.Client{Timeout: 20 * time.Second}, log: log,
+		hookBase: strings.TrimRight(hookBase, "/"), canSend: canSend, client: &http.Client{Timeout: 20 * time.Second}, log: log,
 	}
 }
 
@@ -754,6 +758,10 @@ type PortalUptimeSite struct {
 	Status    string    `json:"status"`
 	// Nul tant qu'aucun controle n'a abouti sur la periode.
 	Uptime *float64 `json:"uptime_30d"`
+	// La pastille du bandeau (ok, certificate, incidents, down) et ce
+	// qu'elle compte : la page « Sante du site » en dit le detail.
+	Health         string `json:"health"`
+	MonthIncidents int    `json:"month_incidents"`
 }
 
 // PortalUptime rend la disponibilite des sites de production du client : vide
@@ -772,10 +780,22 @@ func (s *UptimeService) PortalUptime(ctx context.Context, userID uuid.UUID) ([]P
 	if err != nil {
 		return nil, fmt.Errorf("sites surveilles du client : %w", err)
 	}
+	ids := make([]uuid.UUID, 0, len(rows))
 	for _, r := range rows {
+		ids = append(ids, r.ID)
+	}
+	now := time.Now()
+	monthStart, monthEnd := agencyMonth(now)
+	counts, err := s.monthIncidentCounts(ctx, ids, monthStart, monthEnd)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range rows {
+		cert := certificateOf(r.CertDays, r.CertValid, r.LastSeenAt, now)
 		out = append(out, PortalUptimeSite{
 			ID: r.ID, ProjectID: r.ProjectID, Name: r.Name, URL: r.Url, Status: uptimeStatusName[r.Status],
 			Uptime: uptimeRatio(int32(r.ChecksUp), int32(r.ChecksDown)),
+			Health: siteHealth(r.Status, counts[r.ID], cert), MonthIncidents: counts[r.ID],
 		})
 	}
 	return out, nil

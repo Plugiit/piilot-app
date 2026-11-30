@@ -1075,24 +1075,26 @@ type UptimeIncident struct {
 	Message         string     `json:"message"`
 	Source          string     `json:"source"`
 	CreatedAt       time.Time  `json:"created_at"`
+	AlertedAt       *time.Time `json:"alerted_at"`
 }
 
 type UptimeMonitor struct {
-	ID              uuid.UUID `json:"id"`
-	Provider        string    `json:"provider"`
-	ExternalKey     string    `json:"external_key"`
-	Name            string    `json:"name"`
-	Kind            string    `json:"kind"`
-	Url             string    `json:"url"`
-	Hostname        string    `json:"hostname"`
-	Status          int16     `json:"status"`
-	ResponseMs      *int32    `json:"response_ms"`
-	CertDays        *int32    `json:"cert_days"`
-	CertValid       *bool     `json:"cert_valid"`
-	Present         bool      `json:"present"`
-	StatusChangedAt time.Time `json:"status_changed_at"`
-	LastSeenAt      time.Time `json:"last_seen_at"`
-	CreatedAt       time.Time `json:"created_at"`
+	ID              uuid.UUID  `json:"id"`
+	Provider        string     `json:"provider"`
+	ExternalKey     string     `json:"external_key"`
+	Name            string     `json:"name"`
+	Kind            string     `json:"kind"`
+	Url             string     `json:"url"`
+	Hostname        string     `json:"hostname"`
+	Status          int16      `json:"status"`
+	ResponseMs      *int32     `json:"response_ms"`
+	CertDays        *int32     `json:"cert_days"`
+	CertValid       *bool      `json:"cert_valid"`
+	Present         bool       `json:"present"`
+	StatusChangedAt time.Time  `json:"status_changed_at"`
+	LastSeenAt      time.Time  `json:"last_seen_at"`
+	CreatedAt       time.Time  `json:"created_at"`
+	LastAlertAt     *time.Time `json:"last_alert_at"`
 }
 
 type UptimeSetting struct {

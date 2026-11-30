@@ -3112,6 +3112,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/client/projects/{id}/site-health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant du projet */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Santé du site d'un projet
+         * @description Les sites de production surveillés du projet : état, disponibilité et frise sur trente jours, certificat TLS, et les incidents du mois de l'agence (même commencés le mois précédent), les plus récents d'abord. Lu dans les tables du module de disponibilité, jamais chez Uptime Kuma. 404 pour le projet d'un autre client, et pour un projet sans site de production surveillé ou module coupé.
+         */
+        get: operations["getClientProjectSiteHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/maintenance-plans": {
         parameters: {
             query?: never;
@@ -3540,7 +3563,7 @@ export interface paths {
         };
         /**
          * Sites du client
-         * @description Les sites de production des projets du client : audience sur trente jours (Umami) et disponibilité sur trente jours (Uptime Kuma), lues dans les tables locales des modules. Une liste est vide quand son module est coupé.
+         * @description Les sites de production des projets du client : audience sur trente jours (Umami) et disponibilité sur trente jours (Uptime Kuma), avec la pastille de santé de chaque site, lues dans les tables locales des modules. Une liste est vide quand son module est coupé.
          */
         get: operations["getClientSites"];
         put?: never;
@@ -5079,7 +5102,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "task_created" | "task_status_changed" | "task_assigned" | "task_unassigned" | "task_commented" | "task_due_changed" | "project_created" | "ticket_created" | "ticket_assigned" | "ticket_replied" | "ticket_status_changed" | "deliverable_validated" | "deliverable_feedback" | "update_available" | "backup_stale" | "inbound_email_held" | "report_attention" | "site_backup_stale" | "domain_expiring" | "domain_check_failed" | "site_update_failed";
+            kind: "task_created" | "task_status_changed" | "task_assigned" | "task_unassigned" | "task_commented" | "task_due_changed" | "project_created" | "ticket_created" | "ticket_assigned" | "ticket_replied" | "ticket_status_changed" | "deliverable_validated" | "deliverable_feedback" | "update_available" | "backup_stale" | "inbound_email_held" | "report_attention" | "site_backup_stale" | "domain_expiring" | "domain_check_failed" | "site_update_failed" | "site_incident_opened";
             /** @description De quoi ecrire la phrase sans relire l'objet : son titre au moment du geste, l'ancien et le nouveau statut, le numero d'un ticket, un extrait de message. */
             payload: {
                 [key: string]: unknown;
@@ -6341,6 +6364,8 @@ export interface components {
             statistics: boolean;
             /** @description Sous formule ou avec des interventions visibles : la page « Maintenance » existe. */
             maintenance: boolean;
+            /** @description Module de disponibilité actif et site de production surveillé : la page « Santé du site » existe. */
+            site_health: boolean;
         };
         PortalVersion: {
             numero: number;
@@ -7447,10 +7472,89 @@ export interface components {
             status: "up" | "down" | "pending" | "maintenance";
             /** @description En pourcentage, deux décimales ; nul tant qu'aucun contrôle n'a abouti sur la période */
             uptime_30d: number | null;
+            /**
+             * @description La pastille, le plus grave l'emporte : down (hors ligne), incidents (au moins un incident ce mois-ci), certificate (certificat à renouveler : quatorze jours ou moins, expiré ou refusé), ok (« tout va bien » : aucun de ces cas ; un site en attente ou en maintenance le dit par son état).
+             * @enum {string}
+             */
+            health: "ok" | "certificate" | "incidents" | "down";
+            /** @description Incidents qui touchent le mois de l'agence. */
+            month_incidents: number;
         };
         ClientSites: {
             audience: components["schemas"]["AudienceSite"][];
             uptime: components["schemas"]["PortalUptimeSite"][];
+        };
+        /** @description Le certificat TLS d'un site, tel qu'Uptime Kuma le relève. */
+        SiteCertificate: {
+            /**
+             * @description valid ; expiring : quatorze jours ou moins avant l'échéance ; invalid : expiré, ou refusé par Kuma.
+             * @enum {string}
+             */
+            state: "valid" | "expiring" | "invalid";
+            /** @description Jours avant l'échéance ; nul quand Kuma ne donne que la validité. */
+            days_left: number | null;
+            /**
+             * Format: date
+             * @description Échéance déduite des jours restants à la dernière relève : juste à un jour près.
+             */
+            expires_on: string | null;
+        };
+        PortalHealthSite: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            url: string;
+            /** @enum {string} */
+            status: "up" | "down" | "pending" | "maintenance";
+            /**
+             * @description La pastille, le plus grave l'emporte : down (hors ligne), incidents (au moins un incident ce mois-ci), certificate (certificat à renouveler : quatorze jours ou moins, expiré ou refusé), ok (« tout va bien » : aucun de ces cas ; un site en attente ou en maintenance le dit par son état).
+             * @enum {string}
+             */
+            health: "ok" | "certificate" | "incidents" | "down";
+            /** @description En pourcentage, deux décimales ; nul tant qu'aucun contrôle n'a abouti sur la période */
+            uptime_30d: number | null;
+            /** @description Trente jours, du plus ancien à aujourd'hui. */
+            days: components["schemas"]["UptimeDay"][];
+            /** @description Nul pour un site sans TLS. */
+            certificate: components["schemas"]["SiteCertificate"] | null;
+            month_incidents: number;
+        };
+        PortalIncident: {
+            /** Format: uuid */
+            id: string;
+            /** @description Nom du site. */
+            site: string;
+            /** Format: date-time */
+            started_at: string;
+            /** Format: date-time */
+            ended_at: string | null;
+            /** @description Nulle tant que la panne dure. */
+            duration_seconds: number | null;
+            /** @description La raison donnée par Kuma ; vide quand l'incident a été déduit de la relève. */
+            message: string;
+        };
+        PortalIncidentPage: {
+            items: components["schemas"]["PortalIncident"][];
+            total: number;
+            page: number;
+            page_size: number;
+        };
+        PortalSiteHealth: {
+            /** Format: uuid */
+            project_id: string;
+            project_name: string;
+            /**
+             * Format: date
+             * @description Premier jour du mois des incidents, dans le fuseau de l'agence.
+             */
+            month: string;
+            /**
+             * @description La pastille, le plus grave l'emporte : down (hors ligne), incidents (au moins un incident ce mois-ci), certificate (certificat à renouveler : quatorze jours ou moins, expiré ou refusé), ok (« tout va bien » : aucun de ces cas ; un site en attente ou en maintenance le dit par son état).
+             * @enum {string}
+             */
+            health: "ok" | "certificate" | "incidents" | "down";
+            sites: components["schemas"]["PortalHealthSite"][];
+            incidents: components["schemas"]["PortalIncidentPage"];
         };
         PortalJourneyStep: {
             title: string;
@@ -13721,6 +13825,36 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    getClientProjectSiteHealth: {
+        parameters: {
+            query?: {
+                /** @description Page des incidents du mois, vingt par page. */
+                page?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Identifiant du projet */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalSiteHealth"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
         };
     };
     getAdminMaintenancePlans: {

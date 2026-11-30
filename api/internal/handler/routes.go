@@ -150,6 +150,9 @@ func registerClientRoutes(r fiber.Router, deps Deps) {
 	// le service pendant la requete.
 	r.Get("/projects/:id/statistics", deps.Guard.RequirePermission("projects.read"), deps.Analytics.Statistics)
 	r.Get("/projects/:id/statistics/active", deps.Guard.RequirePermission("projects.read"), deps.Analytics.Active)
+	// Sante du site du projet : etat, certificat et incidents du mois, lus
+	// dans les tables du module de disponibilite.
+	r.Get("/projects/:id/site-health", deps.Guard.RequirePermission("projects.read"), deps.Uptime.PortalHealth)
 	// Bandeau des sites de la page Projets : audience et disponibilite, lues
 	// dans les tables locales des deux modules.
 	r.Get("/sites", deps.Guard.RequirePermission("projects.read"), deps.ClientSites.Get)

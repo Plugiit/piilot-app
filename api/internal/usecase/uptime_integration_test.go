@@ -75,7 +75,7 @@ func newUptime(t *testing.T, pool *pgxpool.Pool) (*usecase.UptimeService, *fakeK
 	srv := httptest.NewServer(kuma)
 	t.Cleanup(srv.Close)
 
-	svc := usecase.NewUptimeService(pool, config.UptimeEnv{}, []byte(inboundSecret), "https://piilot.test", slog.New(slog.NewTextHandler(io.Discard, nil)))
+	svc := usecase.NewUptimeService(pool, config.UptimeEnv{}, []byte(inboundSecret), "https://piilot.test", true, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	key := "uk2_test"
 	if _, err := svc.UpdateSettings(ctx, usecase.UptimeSettingsInput{Enabled: true, BaseURL: srv.URL + "/metrics", APIKey: &key, PollMinutes: 1}); err != nil {
 		t.Fatalf("reglages : %v", err)

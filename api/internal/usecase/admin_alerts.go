@@ -17,9 +17,12 @@ import (
 type siteAlert struct {
 	Kind      string
 	ProjectID uuid.UUID
-	Payload   map[string]any
-	Subject   string
-	Message   string
+	// Page est l'onglet des parametres du projet ou l'alerte se traite :
+	// « maintenance » quand elle n'en dit rien.
+	Page    string
+	Payload map[string]any
+	Subject string
+	Message string
 }
 
 // sendSiteAlert ecrit la notification et l'e-mail avec le meme q : dans une
@@ -34,7 +37,11 @@ func sendSiteAlert(ctx context.Context, q *db.Queries, canSend bool, baseURL str
 	if err != nil {
 		return fmt.Errorf("destinataires de l'alerte : %w", err)
 	}
-	url := fmt.Sprintf("%s/pm/projets/%s/parametres/maintenance", baseURL, a.ProjectID)
+	page := a.Page
+	if page == "" {
+		page = "maintenance"
+	}
+	url := fmt.Sprintf("%s/pm/projets/%s/parametres/%s", baseURL, a.ProjectID, page)
 	for _, admin := range admins {
 		if _, err := q.CreateNotification(ctx, db.CreateNotificationParams{UserID: admin.ID, Kind: a.Kind, Payload: body, ProjectID: &a.ProjectID}); err != nil {
 			return fmt.Errorf("alerte %s : %w", a.Kind, err)

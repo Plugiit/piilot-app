@@ -123,6 +123,13 @@ function sentence(item: AppNotification): ReactNode {
         : `Le domaine ${typeof item.payload.domain === 'string' ? item.payload.domain : ''} de ${projectOf(item.payload)} expire dans ${typeof item.payload.days_left === 'number' ? item.payload.days_left : 'quelques'} jours`
     case 'domain_check_failed':
       return `L’échéance du domaine ${typeof item.payload.domain === 'string' ? item.payload.domain : ''} de ${projectOf(item.payload)} ne se relève plus`
+    case 'site_incident_opened': {
+      const site = typeof item.payload.site_name === 'string' ? item.payload.site_name : 'un site'
+      const reason = typeof item.payload.message === 'string' && item.payload.message !== '' ? ` : ${item.payload.message}` : ''
+      return item.payload.ended_at === null || item.payload.ended_at === undefined
+        ? `Le site ${site} de ${projectOf(item.payload)} est hors ligne${reason}`
+        : `Le site ${site} de ${projectOf(item.payload)} a été hors ligne${reason}`
+    }
     case 'backup_stale':
       return item.payload.last_success_at === null
         ? 'Aucune sauvegarde n’a encore réussi sur cette instance'
@@ -278,6 +285,16 @@ function NotificationRow({ item, onOpen }: { item: AppNotification; onOpen: () =
       <button type="button" onClick={onOpen} className={cn(className, 'cursor-pointer')}>
         {body}
       </button>
+    )
+  }
+
+  // Un incident mene a l'onglet Disponibilite du projet, ou ses sites et leurs
+  // pannes se lisent.
+  if (item.kind === 'site_incident_opened') {
+    return (
+      <Link to="/pm/projets/$id/parametres/disponibilite" params={{ id: item.project_id }} onClick={onOpen} className={className}>
+        {body}
+      </Link>
     )
   }
 
