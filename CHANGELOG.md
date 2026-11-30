@@ -11,6 +11,27 @@ de release GitHub. Voir « Publier une version » dans le README.
 
 <!-- releases -->
 
+## [1.7.1] — Correctifs
+
+Trois correctifs après la 1.7.0 : un PV de recette clos valide ses livrables, le client lit un libellé clair quand son site tombe, et l'adresse du visiteur est la bonne derrière Cloudflare.
+
+### Corrections
+
+- **Un PV clos valide ses livrables** : à la clôture d'un PV de recette (accepté sans réserves, réputé accepté, ou dernière réserve levée), les versions qu'il recette passent « validées », avec l'origine « PV n° … », la date de la clôture, une notification et une entrée au journal d'audit par livrable. C'est la version recettée qui est validée : une version déposée après l'émission du PV reste en attente. Une version sur laquelle le client avait donné des retours ne change pas ; le brouillon du PV le signale, et le PV clos liste ces livrables. Les PV clos avant cette version ne sont pas rejoués.
+- **Libellé clair des pannes pour le client** : la page *Santé du site* et le rapport mensuel (page et e-mail) affichent « Le site ne répondait pas », « Erreur du serveur », « Page introuvable », « Certificat invalide », « Adresse introuvable » ou « Site indisponible », au lieu de la raison brute d'Uptime Kuma. L'équipe voit toujours la raison brute, dans l'aperçu du rapport (masquée à l'impression) et dans l'alerte d'incident. Les rapports déjà envoyés en profitent aussi.
+- **Adresse du visiteur derrière Cloudflare** : quand une requête arrive d'une adresse de Cloudflare, la passerelle prend l'adresse du visiteur dans `CF-Connecting-IP` ; venu d'ailleurs, cet en-tête est ignoré. Avant, l'adresse enregistrée avec les accusés et au journal d'audit était celle de Cloudflare, et la limite de tentatives de connexion par adresse était partagée entre tous les visiteurs passant par le même nœud. Sans Cloudflare, rien ne change.
+
+### Technique
+
+- API du portail : l'incident d'un site porte `reason` (le libellé) à la place de `message` ; dans le rapport, `reason` s'ajoute et `message` arrive vide pour le client.
+- Exemple nginx du README : il transmet désormais `X-Forwarded-For`.
+
+### À savoir pour le déploiement
+
+- Migration appliquée au démarrage : 000069, origine « PV n° … » des versions de livrables et validation à la clôture du PV.
+- Nouvelle variable d'environnement, facultative, sur le service `app` : `CLOUDFLARE_IPS`. Vide, les plages publiées par Cloudflare intégrées à l'image ; `off`, l'en-tête `CF-Connecting-IP` n'est jamais lu ; une liste de plages séparées par des virgules remplace celles de l'image (avec Cloudflare Tunnel, l'adresse de `cloudflared`).
+- Après déploiement derrière Cloudflare, une connexion depuis l'extérieur doit laisser au journal d'audit l'adresse du poste, et non une adresse de Cloudflare.
+
 ## [1.7.0] — Qualité, documents et santé du site · 2026-11-30
 
 Chaque projet client a désormais son cadre écrit, du devis au PV de recette, et Piilot refuse de faire avancer un projet sans ses pièces. Le client accepte ces pièces depuis le portail, sans prestataire de signature : un accusé horodaté, depuis son compte, sur une version figée par son empreinte. Il voit aussi la santé de ses sites. Enfin, les parcours clés sont joués de bout en bout à chaque pull request : la CI échoue si l'un d'eux casse.
