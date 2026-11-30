@@ -544,6 +544,52 @@ func (q *Queries) RgpdClientAcknowledgements(ctx context.Context, arg RgpdClient
 	return items, nil
 }
 
+const rgpdClientAmendments = `-- name: RgpdClientAmendments :many
+SELECT m.id AS id,
+       (to_jsonb(m) - 'content'::text - 'content_sha256'::text || jsonb_build_object(
+           'content', CASE WHEN m.content IS NULL THEN NULL ELSE convert_from(m.content, 'UTF8')::jsonb END,
+           'content_sha256', encode(m.content_sha256, 'hex')))::jsonb AS data
+FROM project_amendments m
+WHERE m.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = $1::uuid)
+  AND m.issued_at IS NOT NULL
+  AND m.id > $2::uuid
+ORDER BY m.id
+LIMIT $3
+`
+
+type RgpdClientAmendmentsParams struct {
+	Subject  uuid.UUID `json:"subject"`
+	After    uuid.UUID `json:"after"`
+	PageSize int32     `json:"page_size"`
+}
+
+type RgpdClientAmendmentsRow struct {
+	ID   uuid.UUID `json:"id"`
+	Data []byte    `json:"data"`
+}
+
+// Client : les avenants emis de ses projets, contenu fige et empreinte
+// compris. Un brouillon est un travail de l'agence, jamais soumis au client.
+func (q *Queries) RgpdClientAmendments(ctx context.Context, arg RgpdClientAmendmentsParams) ([]RgpdClientAmendmentsRow, error) {
+	rows, err := q.db.Query(ctx, rgpdClientAmendments, arg.Subject, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RgpdClientAmendmentsRow{}
+	for rows.Next() {
+		var i RgpdClientAmendmentsRow
+		if err := rows.Scan(&i.ID, &i.Data); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const rgpdClientAttachments = `-- name: RgpdClientAttachments :many
 SELECT a.id AS id, (to_jsonb(a) - 'storage_key'::text)::jsonb AS data
 FROM attachments a

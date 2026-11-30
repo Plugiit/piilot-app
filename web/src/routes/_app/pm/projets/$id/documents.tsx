@@ -1,11 +1,12 @@
 import { Download04Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useQuery } from '@tanstack/react-query'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import { z } from 'zod'
 
 import { Button, buttonVariants } from '@/components/ui/button'
 import { AcceptanceReportList } from '@/features/acceptance/report-list'
+import { AMENDMENT_STATUS, amendmentLabel, formatAmount } from '@/features/amendments/format'
 import { evidenceUrl, projectDocumentsQuery } from '@/features/documents/api'
 import { DocumentPanel } from '@/features/documents/document-panel'
 import { DOCUMENT_KIND, DOCUMENT_STATUS, EXPECTS_LABEL } from '@/features/documents/format'
@@ -14,7 +15,7 @@ import { StatusPill } from '@/features/projects/ui'
 import { formatDateTime } from '@/features/tickets/format'
 import { HttpError } from '@/lib/api'
 import { can, sessionQuery } from '@/lib/auth'
-import type { ProjectDocumentItem } from '@/types/api'
+import type { AmendmentSummary, ProjectDocumentItem } from '@/types/api'
 
 /**
  * Les documents du projet : devis, cahier des charges, DPA… Ce qui a ete
@@ -128,8 +129,59 @@ function ProjectDocumentsPage() {
         />
       )}
 
+      {data !== undefined && <AmendmentList projectId={id} amendments={data.amendments} />}
+
       <DocumentPanel documentId={document} onClose={() => open(undefined)} canWrite={can(session, 'documents.write')} />
     </div>
+  )
+}
+
+/**
+ * Les avenants du projet. Ils naissent d'un ticket d'evolution, pas d'ici :
+ * la liste renvoie a leur ecran et a leur ticket.
+ */
+function AmendmentList({ projectId, amendments }: { projectId: string; amendments: AmendmentSummary[] }) {
+  return (
+    <section aria-labelledby="amendments-title" className="flex flex-col gap-3 px-4 pb-4">
+      <div className="flex flex-col gap-0.5">
+        <h2 id="amendments-title" className="text-[15px] font-medium">
+          Avenants
+        </h2>
+        <p className="text-muted-foreground text-[13px]">
+          Une évolution hors périmètre se chiffre depuis son ticket ; le client l’accepte ou la refuse depuis son espace.
+        </p>
+      </div>
+
+      {amendments.length === 0 ? (
+        <p className="text-muted-foreground rounded-[12px] border border-dashed p-4 text-[14px]">Aucun avenant sur ce projet.</p>
+      ) : (
+        <ul className="flex flex-col divide-y rounded-[12px] border">
+          {amendments.map((a) => {
+            const status = AMENDMENT_STATUS[a.status]
+            return (
+              <li key={a.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+                <Link
+                  to="/pm/projets/$id/avenants/$amendmentId"
+                  params={{ id: projectId, amendmentId: a.id }}
+                  className="focus-visible:ring-ring flex min-w-0 flex-col rounded focus-visible:ring-2 focus-visible:outline-none"
+                >
+                  <span className="truncate text-[14px] font-medium hover:underline">
+                    {amendmentLabel(a.numero)} · {a.title}
+                  </span>
+                  <span className="text-muted-foreground text-[12px]">
+                    {a.ticket !== null && `Ticket #${a.ticket.numero} · `}
+                    {a.issued_at === null ? `Brouillon créé le ${formatDateTime(a.created_at)}` : `Émis le ${formatDateTime(a.issued_at)}`}
+                    {a.amount_cents !== null && ` · ${formatAmount(a.amount_cents)}`}
+                    {a.applied_at !== null && ' · reporté sur le projet'}
+                  </span>
+                </Link>
+                <StatusPill label={status.label} color={status.color} pill={status.pill} />
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
   )
 }
 

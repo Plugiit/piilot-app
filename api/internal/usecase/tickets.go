@@ -742,6 +742,16 @@ type TicketDetail struct {
 	Entries []TicketEntry `json:"entries"`
 	// Les pull requests qui le nomment, recues par webhook.
 	PullRequests []PullRequest `json:"pull_requests"`
+	// Les avenants partis de ce ticket. Le montant est retire par le handler
+	// pour qui n'a pas budgets.read.
+	Amendments []AmendmentSummary `json:"amendments"`
+}
+
+// HideBudget retire le montant des avenants.
+func (d *TicketDetail) HideBudget() {
+	for i := range d.Amendments {
+		d.Amendments[i].AmountCents = nil
+	}
 }
 
 // TicketRequester nomme qui a ouvert un ticket par e-mail, sans compte.
@@ -843,6 +853,10 @@ func (s *TicketService) Get(ctx context.Context, id uuid.UUID) (TicketDetail, er
 	detail.PullRequests = make([]PullRequest, 0, len(prs))
 	for _, pr := range prs {
 		detail.PullRequests = append(detail.PullRequests, pullRequestOf(pr))
+	}
+
+	if detail.Amendments, err = ticketAmendments(ctx, s.q, id); err != nil {
+		return TicketDetail{}, err
 	}
 
 	return detail, nil

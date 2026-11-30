@@ -160,6 +160,8 @@ func run(cfg config.Config, log *slog.Logger) error {
 	documentService.SetMail(cfg.URLFor(spaces.Client), sender.Configured())
 	acceptanceService := usecase.NewAcceptanceService(pool, files, ticketService, notifyBus)
 	acceptanceService.SetMail(cfg.URLFor(spaces.Client), sender.Configured())
+	amendmentService := usecase.NewAmendmentService(pool, notifyBus)
+	amendmentService.SetMail(cfg.URLFor(spaces.Client), sender.Configured())
 	portalService.SetLinkSecret(cfg.JWTSecret)
 
 	// Le bot Discord : ses cles, la liaison des comptes et le flux qu'il relit.
@@ -220,6 +222,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 		Deliverables:  handler.NewDeliverables(deliverableService),
 		Documents:     handler.NewDocuments(documentService),
 		Acceptance:    handler.NewAcceptance(acceptanceService),
+		Amendments:    handler.NewAmendments(amendmentService),
 		Portal:        handler.NewPortal(portalService),
 		Services:      handler.NewServices(usecase.NewServiceService(pool)),
 		SidebarApps:   handler.NewSidebarApps(usecase.NewSidebarAppService(pool, files)),

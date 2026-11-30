@@ -118,3 +118,37 @@ func day(t time.Time) string {
 
 	return fmt.Sprintf("%d %s %d", t.Day(), months[t.Month()-1], t.Year())
 }
+
+// AmendmentIssued previent un compte du portail qu'un avenant chiffre attend
+// sa reponse. amount : le montant deja ecrit, « 1 250,00 € HT ».
+func AmendmentIssued(m AcceptanceMail, amount string) (Message, error) {
+	lead := fmt.Sprintf("L'agence vous soumet l'avenant n° %d « %s » au projet %s, d'un montant de %s.", m.Numero, m.Title, m.ProjectName, amount)
+	v := view{
+		Subject: "Avenant à valider : " + m.Title,
+		Title:   "Un avenant vous attend",
+		Action:  "Répondre à l'avenant",
+		URL:     m.URL, Firstname: m.Firstname, Lead: lead,
+		Footer: "Acceptez-le ou refusez-le depuis votre espace client.",
+	}
+	text := fmt.Sprintf("Bonjour%s,\n\n%s\n\nRépondez depuis votre espace client :\n\n%s\n", prefixed(m.Firstname), lead, m.URL)
+
+	return compose("amendment_issued", m.To, v, "acceptance.html", text)
+}
+
+// AmendmentReceipt est le recu de la reponse du client a un avenant, avec
+// l'empreinte de son contenu. decision : accepte ou refuse.
+func AmendmentReceipt(m AcceptanceMail, decision, fingerprint string, at time.Time) (Message, error) {
+	gesture := ifElse(decision == "accepte", "accepté", "refusé")
+	lead := fmt.Sprintf("Vous avez %s, le %s, l'avenant n° %d « %s » au projet %s.", gesture, dateTime(at), m.Numero, m.Title, m.ProjectName)
+	footer := "Cette empreinte identifie le contenu exact de l'avenant auquel vous avez répondu. Conservez cet e-mail."
+	v := view{
+		Subject: "Votre réponse : " + m.Title,
+		Title:   "Votre réponse est enregistrée",
+		Action:  "Voir l'avenant",
+		URL:     m.URL, Firstname: m.Firstname, Lead: lead, Fingerprint: fingerprint, Footer: footer,
+	}
+	text := fmt.Sprintf("Bonjour%s,\n\n%s\n\nEmpreinte SHA-256 de l'avenant :\n%s\n\n%s\n\n%s\n",
+		prefixed(m.Firstname), lead, fingerprint, footer, m.URL)
+
+	return compose("amendment_receipt", m.To, v, "acceptance.html", text)
+}

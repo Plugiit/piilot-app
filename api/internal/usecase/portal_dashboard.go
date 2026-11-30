@@ -65,7 +65,8 @@ type PortalJourneyStep struct {
 // PortalAction est une action requise du client.
 type PortalAction struct {
 	// deliverable : un livrable a valider ; document : un document a lire
-	// ou a accepter ; acceptance : un PV de recette a trancher ;
+	// ou a accepter ; acceptance : un PV de recette a trancher ; amendment :
+	// un avenant a accepter ou refuser ;
 	// project_waiting : un projet en attente de son retour.
 	Kind    string         `json:"kind"`
 	Title   string         `json:"title"`
@@ -290,6 +291,21 @@ func (s *PortalService) Dashboard(ctx context.Context, userID uuid.UUID, project
 		out.Actions = append(out.Actions, PortalAction{
 			Kind: "acceptance", Title: title, Project: DeliverableRef{ID: r.ProjectID, Name: r.ProjectName},
 			RefID: r.ID, Since: since, Overdue: since != nil && now.Sub(*since) > actionOverdue,
+		})
+	}
+	amendments, err := s.q.PortalPendingAmendments(ctx, *clientID)
+	if err != nil {
+		return PortalDashboard{}, fmt.Errorf("avenants en attente : %w", err)
+	}
+	for _, m := range amendments {
+		since := m.IssuedAt
+		title := m.Title
+		if m.Numero != nil {
+			title = fmt.Sprintf("Avenant n° %d : %s", *m.Numero, m.Title)
+		}
+		out.Actions = append(out.Actions, PortalAction{
+			Kind: "amendment", Title: title, Project: DeliverableRef{ID: m.ProjectID, Name: m.ProjectName},
+			RefID: m.ID, Since: since, Overdue: since != nil && now.Sub(*since) > actionOverdue,
 		})
 	}
 	for _, p := range projects.Items {

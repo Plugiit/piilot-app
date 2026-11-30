@@ -1,4 +1,5 @@
 import {
+  Agreement02Icon,
   Attachment02Icon,
   Building03Icon,
   Calendar03Icon,
@@ -8,11 +9,15 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useQuery } from '@tanstack/react-query'
-import { createFileRoute, Link } from '@tanstack/react-router'
+import { createFileRoute, Link, useNavigate } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { toast } from 'sonner'
 
 import { PageFrame } from '@/components/layout/page-frame'
 import { PanelCard } from '@/components/panel-card'
+import { Button } from '@/components/ui/button'
+import { useCreateAmendment } from '@/features/amendments/api'
+import { AMENDMENT_STATUS, amendmentLabel, formatAmount } from '@/features/amendments/format'
 import { fileUrl } from '@/features/projects/api'
 import { WARRANTY_LABEL } from '@/features/acceptance/format'
 import { Avatars, StatusPill } from '@/features/projects/ui'
@@ -29,7 +34,9 @@ import { TicketRedacteur } from '@/features/tickets/redacteur'
 import { TicketDiscussion, TicketHistorique } from '@/features/tickets/registre'
 import { SlideTabs } from '@/features/tickets/tabs'
 import { TitreModifiable } from '@/features/tickets/titre'
-import type { TicketPerson } from '@/types/api'
+import { HttpError } from '@/lib/api'
+import { can, sessionQuery } from '@/lib/auth'
+import type { AmendmentSummary, TicketPerson } from '@/types/api'
 import { PullRequestChips } from '@/features/git/pull-request-chips'
 
 /**
@@ -48,6 +55,73 @@ export const Route = createFileRoute('/_app/pm/tickets_/$id')({
     context.queryClient.query({ ...ticketDetailQuery(params.id), staleTime: 'static' }),
   component: TicketDetailPage,
 })
+
+/**
+ * Les avenants d'une evolution. Le montant ne revient qu'a qui voit les
+ * budgets ; un nouveau brouillon attend que le precedent soit tranche.
+ */
+function AmendmentsPanel({
+  ticketId,
+  projectId,
+  amendments,
+}: {
+  ticketId: string
+  projectId: string
+  amendments: AmendmentSummary[]
+}) {
+  const { data: session } = useQuery(sessionQuery)
+  const create = useCreateAmendment(ticketId)
+  const navigate = useNavigate()
+  const open = amendments.some((a) => a.status === 'brouillon' || a.status === 'en_attente')
+
+  return (
+    <PanelCard icon={Agreement02Icon} title="AVENANTS">
+      {amendments.length === 0 ? (
+        <p className="py-1 text-[12px] text-[#a2a3a7]">Aucun avenant. Une évolution hors périmètre se chiffre ici.</p>
+      ) : (
+        <ul className="flex flex-col">
+          {amendments.map((a) => {
+            const status = AMENDMENT_STATUS[a.status]
+            return (
+              <li key={a.id} className="flex items-center gap-2 border-b border-[#f0f0f0] py-2 last:border-b-0">
+                <Link
+                  to="/pm/projets/$id/avenants/$amendmentId"
+                  params={{ id: projectId, amendmentId: a.id }}
+                  className="min-w-0 flex-1 truncate text-[13px] text-[#1b1b1b] hover:underline"
+                >
+                  {amendmentLabel(a.numero)}
+                  {a.amount_cents !== null && <span className="text-[#73757c]"> · {formatAmount(a.amount_cents)}</span>}
+                </Link>
+                <StatusPill label={status.label} color={status.color} pill={status.pill} />
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {can(session, 'documents.write') && !open && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="mt-2 w-full"
+          disabled={create.isPending}
+          onClick={() =>
+            create.mutate(undefined, {
+              onSuccess: (amendment) =>
+                void navigate({
+                  to: '/pm/projets/$id/avenants/$amendmentId',
+                  params: { id: projectId, amendmentId: amendment.id },
+                }),
+              onError: (e) => toast.error(e instanceof HttpError ? e.message : 'Création impossible'),
+            })
+          }
+        >
+          {create.isPending ? 'Création…' : 'Rédiger un avenant'}
+        </Button>
+      )}
+    </PanelCard>
+  )
+}
 
 /** Ligne de la fiche : un intitule, une valeur. */
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -313,6 +387,10 @@ function TicketDetailPage() {
                 <PullRequestChips items={data.pull_requests} className="py-1" />
               )}
             </PanelCard>
+
+            {(data.tracker === 'evolution' || data.amendments.length > 0) && (
+              <AmendmentsPanel ticketId={data.id} projectId={data.project.id} amendments={data.amendments} />
+            )}
 
             <PanelCard icon={Building03Icon} title="IDENTITÉ">
               <Row label="Projet">

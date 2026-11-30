@@ -115,6 +115,8 @@ function sentence(item: AppNotification): ReactNode {
             ? 'accepté avec réserves'
             : 'refusé'
       } le PV « ${title} »`
+    case 'amendment_decided':
+      return `${who} a ${item.payload.decision === 'accepte' ? 'accepté' : 'refusé'} l’avenant « ${title} »`
     case 'acceptance_tacit':
       return `Le PV « ${title} » est réputé accepté, faute de réponse après relances`
     case 'acceptance_closed':
@@ -256,6 +258,23 @@ function NotificationRow({ item, onOpen }: { item: AppNotification; onOpen: () =
 
   // Le ticket mene a sa fiche, le livrable a la liste de son projet, la tache
   // au tiroir de son projet.
+  // Un avenant tranche mene a son ecran, avant le ticket d'ou il part.
+  if (item.kind === 'amendment_decided' && item.project_id !== null) {
+    const amendmentId = typeof item.payload.amendment_id === 'string' ? item.payload.amendment_id : undefined
+    if (amendmentId !== undefined) {
+      return (
+        <Link
+          to="/pm/projets/$id/avenants/$amendmentId"
+          params={{ id: item.project_id, amendmentId }}
+          onClick={onOpen}
+          className={className}
+        >
+          {body}
+        </Link>
+      )
+    }
+  }
+
   if (item.ticket_id !== null) {
     return (
       <Link to="/pm/tickets/$id" params={{ id: item.ticket_id }} onClick={onOpen} className={className}>

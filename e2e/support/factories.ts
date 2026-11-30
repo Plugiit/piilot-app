@@ -112,6 +112,27 @@ export async function createDeliverable(api: Api, projectId: string): Promise<{ 
   return { id: deliverable.id, title: deliverable.title }
 }
 
+/** Ticket ouvert par l'agence sur un projet ; une evolution peut porter un avenant. */
+export async function createTicket(
+  api: Api,
+  projectId: string,
+  tracker: 'anomalie' | 'evolution' | 'assistance',
+): Promise<{ id: string; subject: string }> {
+  const ticket = await ok(
+    api.POST('/api/v1/admin/tickets', {
+      body: {
+        project_id: projectId,
+        subject: `Page Carrieres ${uid()}`,
+        description: 'Une page qui liste les offres, avec un formulaire de candidature.',
+        tracker,
+        priority: 'normal',
+      },
+    }),
+    'création du ticket',
+  )
+  return { id: ticket.id, subject: ticket.subject }
+}
+
 /**
  * Depose un e-mail brut sur le webhook d'entree, comme le ferait un
  * fournisseur. L'e-mail est range par une tache de fond, pas pendant l'appel.

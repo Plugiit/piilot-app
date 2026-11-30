@@ -37,6 +37,9 @@ type Querier interface {
 	AllowAuditPurge(ctx context.Context) error
 	AnalyticsProjectExists(ctx context.Context, id uuid.UUID) (bool, error)
 	AnalyticsWebsitesExist(ctx context.Context, ids []uuid.UUID) (int32, error)
+	// Le report : les heures vendues s'ajoutent, l'echeance recule des jours de
+	// l'avenant quand le projet en a une.
+	ApplyAmendmentToProject(ctx context.Context, arg ApplyAmendmentToProjectParams) (ApplyAmendmentToProjectRow, error)
 	AssignTask(ctx context.Context, arg AssignTaskParams) error
 	// Rattache un contact libre a un client.
 	//
@@ -182,6 +185,7 @@ type Querier interface {
 	// Les conditions sont reprises des reglages : elles se modifient au
 	// brouillon et se figent a l'emission.
 	CreateAcceptanceReport(ctx context.Context, arg CreateAcceptanceReportParams) (uuid.UUID, error)
+	CreateAmendment(ctx context.Context, arg CreateAmendmentParams) (uuid.UUID, error)
 	// Une demande identique en attente n'est pas dupliquee.
 	CreateAnalyticsRequest(ctx context.Context, arg CreateAnalyticsRequestParams) error
 	// Sauvegardes : la commande `backup` ecrit ici, l'ecran des parametres et la
@@ -446,6 +450,9 @@ type Querier interface {
 	// le jeton : desactiver un compte ou changer son role prend effet a la requete
 	// suivante, pas a l'expiration du jeton.
 	GetActiveUserRole(ctx context.Context, id uuid.UUID) (string, error)
+	// Un avenant, son projet, son client et son ticket.
+	GetAmendment(ctx context.Context, id uuid.UUID) (GetAmendmentRow, error)
+	GetAmendmentDecision(ctx context.Context, amendmentID *uuid.UUID) (GetAmendmentDecisionRow, error)
 	GetAnalyticsActive(ctx context.Context, websiteID uuid.UUID) (GetAnalyticsActiveRow, error)
 	GetAnalyticsCache(ctx context.Context, arg GetAnalyticsCacheParams) (GetAnalyticsCacheRow, error)
 	GetAnalyticsSettings(ctx context.Context) (AnalyticsSetting, error)
@@ -619,6 +626,12 @@ type Querier interface {
 	// Le ticket que designe une adresse de reponse : son numero, son client.
 	GetTicketByNumero(ctx context.Context, numero int64) (GetTicketByNumeroRow, error)
 	GetTicketByNumeroInProject(ctx context.Context, arg GetTicketByNumeroInProjectParams) (GetTicketByNumeroInProjectRow, error)
+	// Avenants : partis d'un ticket evolution, chiffres, emis, tranches par le
+	// client, reportes sur le projet. Voir docs/documents-de-projet.md, § 1.4.
+	//
+	// Le montant et les heures sont des donnees de budget (D1) : les requetes les
+	// rendent, l'usecase les retire pour qui n'a pas budgets.read.
+	GetTicketForAmendment(ctx context.Context, id uuid.UUID) (GetTicketForAmendmentRow, error)
 	// De quoi ecrire les e-mails d'un ticket : son numero, son sujet, son projet,
 	// et la personne du portail qui l'a ouvert, si elle est toujours active.
 	GetTicketMailContext(ctx context.Context, ticketID uuid.UUID) (GetTicketMailContextRow, error)
@@ -641,6 +654,8 @@ type Querier interface {
 	InsertAcceptanceReservation(ctx context.Context, arg InsertAcceptanceReservationParams) (uuid.UUID, error)
 	// Rien quand l'accuse existe deja : un second clic rend le premier.
 	InsertAcknowledgement(ctx context.Context, arg InsertAcknowledgementParams) (InsertAcknowledgementRow, error)
+	// Rien quand la reponse existe deja : la premiere fait foi.
+	InsertAmendmentAcknowledgement(ctx context.Context, arg InsertAmendmentAcknowledgementParams) (InsertAmendmentAcknowledgementRow, error)
 	InsertAnalyticsSnapshot(ctx context.Context, arg InsertAnalyticsSnapshotParams) error
 	// Journal d'audit : en ajout seul. Ni UPDATE ni DELETE ici, sauf la purge de
 	// retention, que le declencheur n'admet que declaree.
@@ -679,11 +694,15 @@ type Querier interface {
 	InvalidateUserPasswordResets(ctx context.Context, userID uuid.UUID) error
 	IsReportManualReview(ctx context.Context, projectID uuid.UUID) (bool, error)
 	IssueAcceptanceReport(ctx context.Context, arg IssueAcceptanceReportParams) (int64, error)
+	IssueAmendment(ctx context.Context, arg IssueAmendmentParams) (int64, error)
 	// L'erreur de la derniere demande servie pour cette vue, s'il y en a une.
 	LastAnalyticsRequestError(ctx context.Context, arg LastAnalyticsRequestErrorParams) (*string, error)
 	// Quand une alerte globale a ete emise pour la derniere fois, toutes
 	// personnes confondues : une alerte par jour suffit.
 	LastNotificationOfKind(ctx context.Context, kind string) (time.Time, error)
+	// Le dernier avenant retire ou refuse du ticket qu'aucun autre ne remplace
+	// encore : le prochain brouillon le remplace.
+	LastReplaceableAmendment(ctx context.Context, ticketID uuid.UUID) (uuid.UUID, error)
 	// La derniere alerte, et ce qu'elle disait : on ne repete pas une situation
 	// inchangee plus d'une fois par jour.
 	LastReportAttention(ctx context.Context) (LastReportAttentionRow, error)
@@ -717,6 +736,9 @@ type Querier interface {
 	// Parcours par curseur sur l'identifiant Discord : une liaison retiree pendant
 	// le parcours ne decale pas les suivantes, comme le ferait un OFFSET.
 	ListActiveDiscordLinks(ctx context.Context, arg ListActiveDiscordLinksParams) ([]ListActiveDiscordLinksRow, error)
+	// Qui prevenir d'une reponse : les administrateurs, l'equipe du projet et qui
+	// a emis l'avenant.
+	ListAmendmentNotificationRecipients(ctx context.Context, amendmentID uuid.UUID) ([]uuid.UUID, error)
 	// L'etat du cache des sites de production : ce qui est a rafraichir.
 	ListAnalyticsCacheState(ctx context.Context, websiteIds []uuid.UUID) ([]ListAnalyticsCacheStateRow, error)
 	// Les sites de production sans photo du mois ecoule.
@@ -845,6 +867,8 @@ type Querier interface {
 	ListEvidenceAcceptanceReports(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceAcceptanceReportsRow, error)
 	ListEvidenceAcceptanceReservations(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceAcceptanceReservationsRow, error)
 	ListEvidenceAcknowledgements(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceAcknowledgementsRow, error)
+	// Les avenants emis d'un projet, pour le dossier de preuve.
+	ListEvidenceAmendments(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceAmendmentsRow, error)
 	// Toutes les derogations d'un projet, pour le dossier de preuve.
 	ListEvidenceStageOverrides(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceStageOverridesRow, error)
 	// Dossier de preuve.
@@ -978,6 +1002,9 @@ type Querier interface {
 	ListProdAnalyticsWebsites(ctx context.Context) ([]ListProdAnalyticsWebsitesRow, error)
 	// Les vingt derniers PV d'un projet, brouillons compris : l'onglet Documents.
 	ListProjectAcceptanceReports(ctx context.Context, projectID uuid.UUID) ([]ListProjectAcceptanceReportsRow, error)
+	// Les vingt derniers avenants d'un projet, brouillons compris : l'onglet
+	// Documents.
+	ListProjectAmendments(ctx context.Context, projectID uuid.UUID) ([]ListProjectAmendmentsRow, error)
 	ListProjectAnalyticsWebsites(ctx context.Context, projectID uuid.UUID) ([]ListProjectAnalyticsWebsitesRow, error)
 	// Les applications d'un projet, avec ce que la releve en sait. Une application
 	// que la releve n'a jamais vue garde son uuid pour seul nom.
@@ -1135,6 +1162,8 @@ type Querier interface {
 	ListTemplateMilestones(ctx context.Context, templateID uuid.UUID) ([]ProjectTemplateMilestone, error)
 	ListTemplateServices(ctx context.Context, templateID uuid.UUID) ([]ListTemplateServicesRow, error)
 	ListTemplateTasks(ctx context.Context, templateID uuid.UUID) ([]ProjectTemplateTask, error)
+	// Les avenants partis d'un ticket, pour sa fiche.
+	ListTicketAmendments(ctx context.Context, ticketID uuid.UUID) ([]ListTicketAmendmentsRow, error)
 	// Ce qui est arrive au ticket, dans le meme ordre.
 	ListTicketEvents(ctx context.Context, ticketID uuid.UUID) ([]ListTicketEventsRow, error)
 	ListTicketFiles(ctx context.Context, ticketID *uuid.UUID) ([]Attachment, error)
@@ -1245,6 +1274,7 @@ type Querier interface {
 	// tacite ne se croisent pas.
 	LockAcceptanceReport(ctx context.Context, id uuid.UUID) (AcceptanceReport, error)
 	LockActiveUserRole(ctx context.Context, id uuid.UUID) (string, error)
+	LockAmendment(ctx context.Context, id uuid.UUID) (ProjectAmendment, error)
 	// Sans filtre sur deleted_at : un client supprime logiquement dans le CRM garde
 	// ses donnees, et doit pouvoir etre efface (demande comme execution).
 	LockClientForErasure(ctx context.Context, id uuid.UUID) (LockClientForErasureRow, error)
@@ -1303,6 +1333,7 @@ type Querier interface {
 	// ne decale pas la garantie.
 	MarkAcceptanceReportTacit(ctx context.Context, arg MarkAcceptanceReportTacitParams) (int64, error)
 	MarkAllNotificationsRead(ctx context.Context, userID uuid.UUID) error
+	MarkAmendmentApplied(ctx context.Context, arg MarkAmendmentAppliedParams) (int64, error)
 	MarkAnalyticsWebsitesAbsent(ctx context.Context, arg MarkAnalyticsWebsitesAbsentParams) error
 	// Les applications que la releve n'a plus vues.
 	MarkCoolifyApplicationsAbsent(ctx context.Context, seen []uuid.UUID) error
@@ -1345,6 +1376,7 @@ type Querier interface {
 	// A appeler sous le verrou du PV ; deux emissions sur un meme projet butent
 	// de toute facon sur l'index « un seul PV en attente ».
 	NextAcceptanceReportNumero(ctx context.Context, projectID uuid.UUID) (int32, error)
+	NextAmendmentNumero(ctx context.Context, projectID uuid.UUID) (int32, error)
 	// Le numero suivant, sous le verrou pose juste avant.
 	NextDeliverableVersionNumero(ctx context.Context, deliverableID uuid.UUID) (int32, error)
 	// A appeler sous le verrou du document.
@@ -1378,6 +1410,9 @@ type Querier interface {
 	// Chaque requete part de l'appelant : son compte, son role client, son
 	// client. Un brouillon ou un projet interne n'existent pas pour lui.
 	PortalGetAcceptanceReport(ctx context.Context, arg PortalGetAcceptanceReportParams) (PortalGetAcceptanceReportRow, error)
+	// Portail. Chaque requete part de l'appelant ; un brouillon ou un projet
+	// interne n'existent pas pour lui.
+	PortalGetAmendment(ctx context.Context, arg PortalGetAmendmentParams) (PortalGetAmendmentRow, error)
 	// Un livrable soumis d'un projet du client de l'appelant.
 	PortalGetDeliverable(ctx context.Context, arg PortalGetDeliverableParams) (PortalGetDeliverableRow, error)
 	// Un document publie d'un projet du client de l'appelant.
@@ -1403,6 +1438,7 @@ type Querier interface {
 	PortalListDocumentVersions(ctx context.Context, documentID uuid.UUID) ([]PortalListDocumentVersionsRow, error)
 	// Les PV emis d'un projet, deja verifie comme etant celui de l'appelant.
 	PortalListProjectAcceptanceReports(ctx context.Context, projectID uuid.UUID) ([]PortalListProjectAcceptanceReportsRow, error)
+	PortalListProjectAmendments(ctx context.Context, projectID uuid.UUID) ([]PortalListProjectAmendmentsRow, error)
 	// Portail.
 	//
 	// Comme toutes les requetes du portail, chacune part de l'appelant : son
@@ -1430,6 +1466,8 @@ type Querier interface {
 	PortalListProjects(ctx context.Context, userID uuid.UUID) ([]PortalListProjectsRow, error)
 	// Les fichiers que l'agence a choisi de partager. Interne par defaut.
 	PortalListSharedFiles(ctx context.Context, projectID *uuid.UUID) ([]PortalListSharedFilesRow, error)
+	// Les avenants emis d'un ticket deja verifie comme etant de l'appelant.
+	PortalListTicketAmendments(ctx context.Context, ticketID uuid.UUID) ([]PortalListTicketAmendmentsRow, error)
 	// Les messages publics d'un ticket. Les notes internes n'en sortent pas.
 	PortalListTicketMessages(ctx context.Context, ticketID uuid.UUID) ([]PortalListTicketMessagesRow, error)
 	// Les changements de statut, seuls : qui traite le ticket ou sa priorite
@@ -1446,6 +1484,8 @@ type Querier interface {
 	PortalListTickets(ctx context.Context, arg PortalListTicketsParams) ([]PortalListTicketsRow, error)
 	// Les PV qui attendent la reponse du client : des actions requises.
 	PortalPendingAcceptanceReports(ctx context.Context, clientID uuid.UUID) ([]PortalPendingAcceptanceReportsRow, error)
+	// Les avenants qui attendent la reponse du client : des actions requises.
+	PortalPendingAmendments(ctx context.Context, clientID uuid.UUID) ([]PortalPendingAmendmentsRow, error)
 	// Les livrables qui attendent la reponse du client, du plus ancien au plus
 	// recent : les actions requises.
 	PortalPendingDeliverables(ctx context.Context, clientID uuid.UUID) ([]PortalPendingDeliverablesRow, error)
@@ -1602,6 +1642,9 @@ type Querier interface {
 	RgpdClientAcceptanceReservations(ctx context.Context, arg RgpdClientAcceptanceReservationsParams) ([]RgpdClientAcceptanceReservationsRow, error)
 	// Client : les accuses donnes sur ses projets.
 	RgpdClientAcknowledgements(ctx context.Context, arg RgpdClientAcknowledgementsParams) ([]RgpdClientAcknowledgementsRow, error)
+	// Client : les avenants emis de ses projets, contenu fige et empreinte
+	// compris. Un brouillon est un travail de l'agence, jamais soumis au client.
+	RgpdClientAmendments(ctx context.Context, arg RgpdClientAmendmentsParams) ([]RgpdClientAmendmentsRow, error)
 	// Client : la liste des fichiers de ses projets, de leurs taches et de leurs tickets.
 	RgpdClientAttachments(ctx context.Context, arg RgpdClientAttachmentsParams) ([]RgpdClientAttachmentsRow, error)
 	// Client : ses contacts.
@@ -1762,6 +1805,7 @@ type Querier interface {
 	SidebarAppLogoKeyInUse(ctx context.Context, logoKey *string) (bool, error)
 	// Seulement un brouillon : un PV emis, la garde le refuserait.
 	SoftDeleteAcceptanceReport(ctx context.Context, id uuid.UUID) (int64, error)
+	SoftDeleteAmendment(ctx context.Context, id uuid.UUID) (int64, error)
 	// Suppression logique, comme partout ailleurs : un client efface par erreur
 	// doit pouvoir revenir. La designation du contact principal est retiree par la
 	// meme occasion, sans quoi elle pointerait depuis une ligne morte.
@@ -1853,6 +1897,7 @@ type Querier interface {
 	// jusqu'a sa prochaine validation.
 	UnvalidateReport(ctx context.Context, id uuid.UUID) (int64, error)
 	UpdateAcceptanceReportDraft(ctx context.Context, arg UpdateAcceptanceReportDraftParams) (int64, error)
+	UpdateAmendmentDraft(ctx context.Context, arg UpdateAmendmentDraftParams) (int64, error)
 	// Les secrets ne changent que sur demande. Changer d'adresse ou
 	// d'identifiants oublie le jeton : il ne vaut que pour l'ancienne connexion.
 	UpdateAnalyticsSettings(ctx context.Context, arg UpdateAnalyticsSettingsParams) error
@@ -1955,6 +2000,7 @@ type Querier interface {
 	ValidateReport(ctx context.Context, arg ValidateReportParams) (int64, error)
 	// Un ecran regarde ce site : la tache relevera ses visiteurs du moment.
 	WatchAnalyticsActive(ctx context.Context, websiteID uuid.UUID) error
+	WithdrawAmendment(ctx context.Context, id uuid.UUID) (int64, error)
 }
 
 var _ Querier = (*Queries)(nil)

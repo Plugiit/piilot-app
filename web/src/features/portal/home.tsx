@@ -186,7 +186,8 @@ function ActionRow({ action: a }: { action: PortalAction }) {
   // livrable, chacun sa page.
   const isDocument = a.kind === 'document'
   const isAcceptance = a.kind === 'acceptance'
-  const titled = deliverable || isDocument || isAcceptance
+  const isAmendment = a.kind === 'amendment'
+  const titled = deliverable || isDocument || isAcceptance || isAmendment
   const content = (
     <>
       <span
@@ -204,12 +205,12 @@ function ActionRow({ action: a }: { action: PortalAction }) {
           {a.overdue && <HugeiconsIcon icon={Alert02Icon} size={14} strokeWidth={1.8} className="shrink-0" />}
           <span className="truncate">
             {a.project.name}
-            {a.since !== null && ` · ${deliverable ? 'déposé' : isDocument ? 'publié' : isAcceptance ? 'émis' : 'depuis'} ${since(a.since)}`}
+            {a.since !== null && ` · ${deliverable ? 'déposé' : isDocument ? 'publié' : isAcceptance || isAmendment ? 'émis' : 'depuis'} ${since(a.since)}`}
           </span>
         </span>
       </span>
       <span className={cn(buttonVariants({ size: 'sm' }), 'shrink-0 max-sm:hidden')}>
-        {deliverable ? 'Voir et valider' : isDocument ? 'Voir le document' : isAcceptance ? 'Répondre au PV' : 'Répondre'}
+        {deliverable ? 'Voir et valider' : isDocument ? 'Voir le document' : isAcceptance ? 'Répondre au PV' : isAmendment ? 'Répondre à l’avenant' : 'Répondre'}
         <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={2} />
       </span>
       <HugeiconsIcon icon={ArrowRight01Icon} size={18} strokeWidth={1.8} className="shrink-0 text-[#a2a3a7] sm:hidden" />
@@ -226,6 +227,13 @@ function ActionRow({ action: a }: { action: PortalAction }) {
   if (isAcceptance) {
     return (
       <Link to="/client/recettes/$id" params={{ id: a.ref_id }} className={className}>
+        {content}
+      </Link>
+    )
+  }
+  if (isAmendment) {
+    return (
+      <Link to="/client/avenants/$id" params={{ id: a.ref_id }} className={className}>
         {content}
       </Link>
     )

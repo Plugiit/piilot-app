@@ -4777,6 +4777,175 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/tickets/{id}/amendments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant du ticket */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rediger un avenant
+         * @description Ouvre un brouillon sur un ticket evolution : titre et perimetre repris de la demande ; un avenant retire ou refuse du meme ticket est remplace. Un autre type de ticket rend 409 TICKET_NOT_EVOLUTION. Exige documents.write.
+         */
+        post: operations["createAmendment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/amendments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de l'avenant */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Ecran d'un avenant
+         * @description L'avenant, la reponse du client et, accepte, ce que le report ferait au projet. Montant et heures retires sans budgets.read. Exige documents.read.
+         */
+        get: operations["getAmendment"];
+        put?: never;
+        post?: never;
+        /**
+         * Supprimer un brouillon d'avenant
+         * @description Seulement un brouillon : un avenant emis se retire. Exige documents.write.
+         */
+        delete: operations["deleteAmendment"];
+        options?: never;
+        head?: never;
+        /**
+         * Modifier un brouillon d'avenant
+         * @description Titre, perimetre, delai ; montant et heures avec budgets.read. Un avenant emis rend 409 AMENDMENT_ISSUED. Exige documents.write.
+         */
+        patch: operations["updateAmendment"];
+        trace?: never;
+    };
+    "/api/v1/admin/amendments/{id}/issue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de l'avenant */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Emettre un avenant
+         * @description Fige le contenu chiffre et son empreinte, attribue le numero, previent le client par e-mail. Exige documents.write et budgets.read ; un avenant non chiffre rend 422, sans compte du portail 409 NO_PORTAL_RECIPIENT.
+         */
+        post: operations["issueAmendment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/amendments/{id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de l'avenant */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retirer un avenant
+         * @description Un avenant emis sans reponse ne vaut plus ; un nouveau brouillon du ticket le remplacera. Exige documents.write.
+         */
+        post: operations["withdrawAmendment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/amendments/{id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de l'avenant */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reporter un avenant sur le projet
+         * @description Ajoute les heures aux heures vendues et recule l'echeance des jours de l'avenant, une fois. Exige projects.write et budgets.read ; un avenant non accepte ou deja reporte rend 409 AMENDMENT_NOT_APPLICABLE.
+         */
+        post: operations["applyAmendment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client/amendments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de l'avenant */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Page d'un avenant
+         * @description Un avenant emis d'un projet du client de l'appelant : contenu chiffre, phrases des deux reponses. Exige documents.read.
+         */
+        get: operations["getPortalAmendment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client/amendments/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de l'avenant */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Repondre a un avenant
+         * @description Accepte ou refuse (motif exige). Une empreinte ou une phrase qui ne sont plus celles du serveur rendent 409 VERSION_CHANGED ; un avenant retire ou deja tranche, 409 AMENDMENT_NOT_PENDING. Un recu part par e-mail. Exige documents.acknowledge.
+         */
+        post: operations["decidePortalAmendment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5508,7 +5677,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "task_created" | "task_status_changed" | "task_assigned" | "task_unassigned" | "task_commented" | "task_due_changed" | "project_created" | "ticket_created" | "ticket_assigned" | "ticket_replied" | "ticket_status_changed" | "deliverable_validated" | "deliverable_feedback" | "update_available" | "backup_stale" | "inbound_email_held" | "report_attention" | "site_backup_stale" | "domain_expiring" | "domain_check_failed" | "site_update_failed" | "site_incident_opened" | "document_accepted" | "acceptance_decided" | "acceptance_tacit" | "acceptance_closed";
+            kind: "task_created" | "task_status_changed" | "task_assigned" | "task_unassigned" | "task_commented" | "task_due_changed" | "project_created" | "ticket_created" | "ticket_assigned" | "ticket_replied" | "ticket_status_changed" | "deliverable_validated" | "deliverable_feedback" | "update_available" | "backup_stale" | "inbound_email_held" | "report_attention" | "site_backup_stale" | "domain_expiring" | "domain_check_failed" | "site_update_failed" | "site_incident_opened" | "document_accepted" | "acceptance_decided" | "acceptance_tacit" | "acceptance_closed" | "amendment_decided";
             /** @description De quoi ecrire la phrase sans relire l'objet : son titre au moment du geste, l'ancien et le nouveau statut, le numero d'un ticket, un extrait de message. */
             payload: {
                 [key: string]: unknown;
@@ -5863,6 +6032,8 @@ export interface components {
                 name: string;
                 email: string;
             } | null;
+            /** @description Les avenants partis de ce ticket ; montant retire sans budgets.read. */
+            amendments: components["schemas"]["AmendmentSummary"][];
         };
         /** @description Une entree a inscrire au registre. Les changements sont facultatifs mais au meme endroit que le message : repondre et faire avancer un ticket sont un seul geste. Seuls les changements reels sont journalises. */
         PostTicketMessage: {
@@ -6784,6 +6955,8 @@ export interface components {
             documents_pending: number;
             /** @description PV de recette emis, vingt au plus. */
             acceptance_reports: components["schemas"]["PortalAcceptanceSummary"][];
+            /** @description Avenants emis, vingt au plus. */
+            amendments: components["schemas"]["PortalAmendmentSummary"][];
         };
         PortalVersion: {
             numero: number;
@@ -6872,6 +7045,8 @@ export interface components {
             /** @description Messages publics et changements de statut visibles. Les notes internes n'y figurent jamais. */
             entries: components["schemas"]["PortalTicketEntry"][];
             files: components["schemas"]["PortalFile"][];
+            /** @description Les avenants emis a partir de cette demande. */
+            amendments: components["schemas"]["PortalAmendmentSummary"][];
         };
         SearchProject: {
             /** Format: uuid */
@@ -7253,7 +7428,7 @@ export interface components {
         };
         PortalAction: {
             /** @enum {string} */
-            kind: "deliverable" | "document" | "acceptance" | "project_waiting";
+            kind: "deliverable" | "document" | "acceptance" | "amendment" | "project_waiting";
             title: string;
             project: components["schemas"]["DeliverableRef"];
             /** Format: uuid */
@@ -8646,6 +8821,8 @@ export interface components {
             /** @description Les vingt derniers PV de recette, brouillons compris. */
             acceptance_reports: components["schemas"]["AcceptanceReportSummary"][];
             stage: components["schemas"]["ProjectStage"];
+            /** @description Les vingt derniers avenants, brouillons compris ; montant retire sans budgets.read. */
+            amendments: components["schemas"]["AmendmentSummary"][];
         };
         /** @description Accuse du client, tel que l'agence le lit. Il porte tout ce qui fait la preuve. */
         DocumentAcknowledgement: {
@@ -9090,6 +9267,191 @@ export interface components {
             /** @description Pour livre et hebergement. */
             missing_delivery: components["schemas"]["StageMissing"][];
             overrides: components["schemas"]["StageOverride"][];
+        };
+        /**
+         * @description Etat d'un avenant : brouillon, en attente du client, accepte, refuse, retire.
+         * @enum {string}
+         */
+        AmendmentStatus: "brouillon" | "en_attente" | "accepte" | "refuse" | "retire";
+        /** @description Le ticket d'ou part un avenant. */
+        AmendmentTicket: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            numero: number;
+            subject: string;
+        };
+        /** @description Un avenant dans une liste. */
+        AmendmentSummary: {
+            /** Format: uuid */
+            id: string;
+            numero: number | null;
+            title: string;
+            status: components["schemas"]["AmendmentStatus"];
+            /**
+             * Format: int64
+             * @description Montant HT en centimes ; nul sans budgets.read ou non chiffre.
+             */
+            amount_cents: number | null;
+            /** Format: date-time */
+            issued_at: string | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            /** Format: date-time */
+            applied_at: string | null;
+            /** @description Nul dans la fiche d'un ticket. */
+            ticket: components["schemas"]["AmendmentTicket"] | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description Reponse du client a un avenant, telle que l'agence la lit. */
+        AmendmentDecision: {
+            /** @enum {string} */
+            decision: "accepte" | "refuse";
+            /** Format: date-time */
+            at: string;
+            actor_name: string;
+            actor_email: string;
+            /** @description Phrase validee ; vide sans budgets.read, elle porte le montant. */
+            statement: string;
+            sha256: string;
+            /** @description Motif d'un refus. */
+            reason: string;
+            /** @description Vide sans documents.manage. */
+            ip: string;
+            /** @description Vide sans documents.manage. */
+            user_agent: string;
+        };
+        /** @description Ce que le report ferait au projet. */
+        AmendmentApplyPreview: {
+            hours_sold_before: number;
+            hours_sold_after: number;
+            /** Format: date */
+            due_on_before: string | null;
+            /** Format: date */
+            due_on_after: string | null;
+        };
+        /** @description Ecran d'un avenant, cote agence. Sans budgets.read, montant et heures sont retires de la reponse. */
+        AmendmentDetail: {
+            /** Format: uuid */
+            id: string;
+            numero: number | null;
+            title: string;
+            scope: string;
+            status: components["schemas"]["AmendmentStatus"];
+            project: components["schemas"]["DeliverableRef"];
+            client: components["schemas"]["DeliverableRef"];
+            is_internal: boolean;
+            ticket: components["schemas"]["AmendmentTicket"];
+            /**
+             * Format: int64
+             * @description Montant HT en centimes ; nul sans budgets.read ou non chiffre.
+             */
+            amount_cents: number | null;
+            /** @description Heures vendues en plus ; nul sans budgets.read ou sans heures. */
+            hours_added: number | null;
+            /** @description Le montant et les heures sont caches a l'appelant. */
+            budget_hidden: boolean;
+            delay_days: number;
+            /** @description Empreinte du contenu fige ; vide au brouillon. */
+            sha256: string;
+            /** Format: date-time */
+            issued_at: string | null;
+            /** Format: date-time */
+            withdrawn_at: string | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            /** Format: date-time */
+            applied_at: string | null;
+            decision: components["schemas"]["AmendmentDecision"] | null;
+            /** @description Accepte, pas encore reporte, et budgets.read : ce que le report ferait. */
+            apply: components["schemas"]["AmendmentApplyPreview"] | null;
+            portal_recipients: number;
+            /**
+             * Format: uuid
+             * @description Avenant retire ou refuse que celui-ci remplace.
+             */
+            replaces_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description Modification d'un brouillon ; un champ absent garde sa valeur. Montant et heures demandent budgets.read. */
+        UpdateAmendment: {
+            title?: string;
+            scope?: string;
+            /**
+             * Format: int64
+             * @description Montant HT en centimes.
+             */
+            amount_cents?: number;
+            /** @description Heures vendues en plus ; 0 les retire. */
+            hours_added?: number;
+            /** @description Allongement du delai, en jours. */
+            delay_days?: number;
+        };
+        /** @description Un avenant emis, dans une liste du portail. */
+        PortalAmendmentSummary: {
+            /** Format: uuid */
+            id: string;
+            numero: number | null;
+            title: string;
+            status: components["schemas"]["AmendmentStatus"];
+            /** Format: int64 */
+            amount_cents: number | null;
+            /** Format: date-time */
+            issued_at: string | null;
+            /** Format: date-time */
+            decided_at: string | null;
+        };
+        /** @description Page d'un avenant sur le portail. */
+        PortalAmendment: {
+            /** Format: uuid */
+            id: string;
+            numero: number;
+            title: string;
+            scope: string;
+            status: components["schemas"]["AmendmentStatus"];
+            project: components["schemas"]["DeliverableRef"];
+            client_name: string;
+            /** @description Nul quand le ticket n'est pas visible du client. */
+            ticket: components["schemas"]["AmendmentTicket"] | null;
+            /** Format: int64 */
+            amount_cents: number;
+            hours_added: number | null;
+            delay_days: number;
+            /** Format: date-time */
+            issued_at: string;
+            sha256: string;
+            /** @description En attente seulement. */
+            statements: components["schemas"]["PortalAmendmentStatements"] | null;
+            decision: components["schemas"]["PortalAmendmentDecision"] | null;
+            /** Format: date-time */
+            withdrawn_at: string | null;
+        };
+        /** @description Phrases des deux reponses, composees par le serveur. */
+        PortalAmendmentStatements: {
+            accepte: string;
+            refuse: string;
+        };
+        /** @description Reponse donnee a un avenant. */
+        PortalAmendmentDecision: {
+            /** @enum {string} */
+            decision: "accepte" | "refuse";
+            /** Format: date-time */
+            at: string;
+            actor_name: string;
+            mine: boolean;
+            reason: string;
+        };
+        AmendmentDecisionRequest: {
+            /** @enum {string} */
+            decision: "accepte" | "refuse";
+            /** @description Motif, exige pour un refus. */
+            reason?: string;
+            /** @description Empreinte affichee, en hexadecimal. */
+            sha256: string;
+            /** @description La phrase affichee pour cette reponse. Une phrase qui n'est plus celle du serveur rend 409 VERSION_CHANGED. */
+            statement: string;
         };
     };
     responses: {
@@ -17771,6 +18133,312 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             /** @description VERSION_CHANGED, REPORT_DECIDED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    createAmendment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant du ticket */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Brouillon cree */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AmendmentDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description TICKET_NOT_EVOLUTION */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getAmendment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de l'avenant */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description L'avenant */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AmendmentDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteAmendment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de l'avenant */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Brouillon supprime */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description AMENDMENT_ISSUED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    updateAmendment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de l'avenant */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAmendment"];
+            };
+        };
+        responses: {
+            /** @description L'avenant */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AmendmentDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description AMENDMENT_ISSUED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    issueAmendment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de l'avenant */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Avenant emis */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AmendmentDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description AMENDMENT_ISSUED, NO_PORTAL_RECIPIENT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    withdrawAmendment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de l'avenant */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Avenant retire */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AmendmentDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description AMENDMENT_NOT_PENDING */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    applyAmendment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de l'avenant */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Avenant reporte */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AmendmentDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description AMENDMENT_NOT_APPLICABLE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    getPortalAmendment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de l'avenant */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description L'avenant */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalAmendment"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    decidePortalAmendment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de l'avenant */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AmendmentDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Reponse enregistree */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalAmendment"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description VERSION_CHANGED, AMENDMENT_NOT_PENDING */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -488,8 +488,11 @@ function ProjectLayout() {
   const surJalons = matchRoute({ to: '/pm/projets/$id/jalons', params: { id } }) !== false
   const surLivrables = matchRoute({ to: '/pm/projets/$id/livrables', params: { id } }) !== false
   const surDocuments = matchRoute({ to: '/pm/projets/$id/documents', params: { id } }) !== false
-  // L'ecran d'un PV porte ses propres gestes : rien a ajouter dans la barre.
-  const surRecette = matchRoute({ to: '/pm/projets/$id/recettes/$reportId' }) !== false
+  // L'ecran d'un PV ou d'un avenant porte ses propres gestes : rien a ajouter
+  // dans la barre.
+  const surRecette =
+    matchRoute({ to: '/pm/projets/$id/recettes/$reportId' }) !== false ||
+    matchRoute({ to: '/pm/projets/$id/avenants/$amendmentId' }) !== false
 
   // Le loader a deja rempli le cache : ce cas ne se produit qu'au tout premier
   // rendu d'une navigation sans prefetch.

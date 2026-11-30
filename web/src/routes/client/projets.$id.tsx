@@ -26,6 +26,7 @@ import { DOCUMENT_KIND, DOCUMENT_STATUS } from '@/features/documents/format'
 import { MILESTONE_STATE } from '@/features/milestones/format'
 import { portalFileUrl, portalProjectQuery } from '@/features/portal/api'
 import { fileSize, PORTAL_DELIVERABLE_STATUS, PORTAL_PROJECT_STATUS, since } from '@/features/portal/format'
+import { PortalAmendmentList } from '@/features/amendments/portal-list'
 import { parseApiDate, tracksSchedule } from '@/features/projects/format'
 import { Avatars, ProgressBar, ProjectLogo, StatusPill } from '@/features/projects/ui'
 import { HttpError } from '@/lib/api'
@@ -195,8 +196,8 @@ function ClientProjectPage() {
                 {project.documents_pending > 0 && (
                   <Link to="." hash="documents" className="text-brand text-[14px] font-medium hover:underline">
                     {project.documents_pending === 1
-                      ? 'Un document ou un procès-verbal attend votre réponse'
-                      : `${project.documents_pending} documents ou procès-verbaux attendent votre réponse`}
+                      ? 'Une pièce attend votre réponse'
+                      : `${project.documents_pending} pièces attendent votre réponse`}
                   </Link>
                 )}
               </div>
@@ -277,6 +278,12 @@ function ClientProjectPage() {
             </List>
           ))}
 
+        {tab === 'documents' && project.amendments.length > 0 && (
+          <div className="mb-4">
+            <PortalAmendmentList amendments={project.amendments} />
+          </div>
+        )}
+
         {tab === 'documents' && project.acceptance_reports.length > 0 && (
           <div className="mb-4">
             <List>
@@ -300,7 +307,8 @@ function ClientProjectPage() {
         {tab === 'documents' &&
           (project.files.length === 0 ? (
             project.documents.length === 0 &&
-            project.acceptance_reports.length === 0 && <Empty>Aucun document partagé pour l’instant.</Empty>
+            project.acceptance_reports.length === 0 &&
+            project.amendments.length === 0 && <Empty>Aucun document partagé pour l’instant.</Empty>
           ) : (
             <List>
               {project.files.map((file) => (

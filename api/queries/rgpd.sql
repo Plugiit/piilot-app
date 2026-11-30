@@ -254,6 +254,20 @@ WHERE r.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = sqlc.arg(
 ORDER BY m.id
 LIMIT sqlc.arg('page_size');
 
+-- name: RgpdClientAmendments :many
+-- Client : les avenants emis de ses projets, contenu fige et empreinte
+-- compris. Un brouillon est un travail de l'agence, jamais soumis au client.
+SELECT m.id AS id,
+       (to_jsonb(m) - 'content'::text - 'content_sha256'::text || jsonb_build_object(
+           'content', CASE WHEN m.content IS NULL THEN NULL ELSE convert_from(m.content, 'UTF8')::jsonb END,
+           'content_sha256', encode(m.content_sha256, 'hex')))::jsonb AS data
+FROM project_amendments m
+WHERE m.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = sqlc.arg('subject')::uuid)
+  AND m.issued_at IS NOT NULL
+  AND m.id > sqlc.arg('after')::uuid
+ORDER BY m.id
+LIMIT sqlc.arg('page_size');
+
 -- name: RgpdClientStageOverrides :many
 -- Client : les passages d'etape de ses projets faits malgre un manque.
 SELECT o.id AS id, to_jsonb(o)::jsonb AS data

@@ -46,6 +46,8 @@ const (
 	NotifyAcceptanceDecided = "acceptance_decided"
 	NotifyAcceptanceTacit   = "acceptance_tacit"
 	NotifyAcceptanceClosed  = "acceptance_closed"
+	// Le client a repondu a un avenant.
+	NotifyAmendmentDecided = "amendment_decided"
 
 	// Ecrite par la tache de verification des versions, pour ceux qui peuvent
 	// installer la mise a jour.

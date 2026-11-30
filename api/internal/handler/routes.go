@@ -23,6 +23,7 @@ type Deps struct {
 	Deliverables  *Deliverables
 	Documents     *Documents
 	Acceptance    *Acceptance
+	Amendments    *Amendments
 	Services      *Services
 	SidebarApps   *SidebarApps
 	TimeEntries   *TimeEntries
@@ -174,6 +175,9 @@ func registerClientRoutes(r fiber.Router, deps Deps) {
 	// PV de recette : la page d'un PV emis, et la reponse du client.
 	r.Get("/acceptance-reports/:id", deps.Guard.RequirePermission("documents.read"), deps.Acceptance.PortalGet)
 	r.Post("/acceptance-reports/:id/decision", deps.Guard.RequirePermission("documents.acknowledge"), deps.Acceptance.Decide)
+	// Avenants : la page d'un avenant emis, et la reponse du client.
+	r.Get("/amendments/:id", deps.Guard.RequirePermission("documents.read"), deps.Amendments.PortalGet)
+	r.Post("/amendments/:id/decision", deps.Guard.RequirePermission("documents.acknowledge"), deps.Amendments.Decide)
 
 	// Support : les demandes du client. Les notes internes de l'equipe n'en
 	// sortent jamais, la requete les ecarte elle-meme.
@@ -562,6 +566,8 @@ func registerAdminRoutes(r fiber.Router, deps Deps) {
 	// haut : places apres, « mine » serait lu comme un identifiant et rejete
 	// par l'analyse de l'UUID.
 	tickets.Get("/:id", deps.Guard.RequirePermission("tickets.read"), deps.Tickets.Get)
+	// Un avenant nait d'un ticket d'evolution : la demande du client et son fil.
+	tickets.Post("/:id/amendments", deps.Guard.RequirePermission("documents.write"), deps.Amendments.Create)
 	tickets.Post("/:id/messages", deps.Guard.RequirePermission("tickets.write"), deps.Tickets.PostMessage)
 	tickets.Patch("/:id", deps.Guard.RequirePermission("tickets.write"), deps.Tickets.Rename)
 
@@ -596,6 +602,16 @@ func registerAdminRoutes(r fiber.Router, deps Deps) {
 	acceptance.Patch("/:id", deps.Guard.RequirePermission("documents.write"), deps.Acceptance.Update)
 	acceptance.Delete("/:id", deps.Guard.RequirePermission("documents.write"), deps.Acceptance.Delete)
 	acceptance.Post("/:id/issue", deps.Guard.RequirePermission("documents.write"), deps.Acceptance.Issue)
+
+	// Avenants. Le montant et les heures demandent aussi budgets.read, verifie
+	// par l'usecase ; le report touche le projet, il demande projects.write.
+	amendments := r.Group("/amendments")
+	amendments.Get("/:id", deps.Guard.RequirePermission("documents.read"), deps.Amendments.Get)
+	amendments.Patch("/:id", deps.Guard.RequirePermission("documents.write"), deps.Amendments.Update)
+	amendments.Delete("/:id", deps.Guard.RequirePermission("documents.write"), deps.Amendments.Delete)
+	amendments.Post("/:id/issue", deps.Guard.RequirePermission("documents.write"), deps.Amendments.Issue)
+	amendments.Post("/:id/withdraw", deps.Guard.RequirePermission("documents.write"), deps.Amendments.Withdraw)
+	amendments.Post("/:id/apply", deps.Guard.RequirePermission("projects.write"), deps.Amendments.Apply)
 
 	// Livrables.
 	//

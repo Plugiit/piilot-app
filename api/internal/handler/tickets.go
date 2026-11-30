@@ -269,7 +269,7 @@ func (h *Tickets) Get(c fiber.Ctx) error {
 		return err
 	}
 
-	return c.JSON(ticket)
+	return sendTicket(c, fiber.StatusOK, ticket)
 }
 
 // postMessageBody est ce que le redacteur envoie.
@@ -332,7 +332,7 @@ func (h *Tickets) PostMessage(c fiber.Ctx) error {
 		return err
 	}
 
-	return c.Status(fiber.StatusCreated).JSON(ticket)
+	return sendTicket(c, fiber.StatusCreated, ticket)
 }
 
 // optionalText rend nil pour un champ absent ou vide : les deux veulent dire
@@ -379,5 +379,18 @@ func (h *Tickets) Rename(c fiber.Ctx) error {
 		return err
 	}
 
-	return c.JSON(ticket)
+	return sendTicket(c, fiber.StatusOK, ticket)
+}
+
+// sendTicket rend la fiche d'un ticket. Le montant de ses avenants est une
+// donnee de budget (D1) : il est retire de la reponse sans budgets.read.
+func sendTicket(c fiber.Ctx, status int, ticket usecase.TicketDetail) error {
+	seesBudget, err := middleware.Can(c, "budgets.read")
+	if err != nil {
+		return err
+	}
+	if !seesBudget {
+		ticket.HideBudget()
+	}
+	return c.Status(status).JSON(ticket)
 }

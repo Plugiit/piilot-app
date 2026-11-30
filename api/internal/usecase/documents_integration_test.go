@@ -57,6 +57,7 @@ func purgeEvidence(t *testing.T, pool *pgxpool.Pool, projectID uuid.UUID) {
 			`DELETE FROM acknowledgements WHERE project_id = $1`,
 			`DELETE FROM project_documents WHERE project_id = $1`,
 			`DELETE FROM acceptance_reports WHERE project_id = $1`,
+			`DELETE FROM project_amendments WHERE project_id = $1`,
 		} {
 			args := []any{}
 			if sql[0] == 'D' {

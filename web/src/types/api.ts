@@ -386,3 +386,12 @@ export type AcceptanceDecisionRequest = components['schemas']['AcceptanceDecisio
 export type StageMissing = components['schemas']['StageMissing']
 export type StageOverride = components['schemas']['StageOverride']
 export type ProjectStage = components['schemas']['ProjectStage']
+
+/** Avenants : evolution chiffree partie d'un ticket, reponse du client, report. */
+export type AmendmentStatus = components['schemas']['AmendmentStatus']
+export type AmendmentSummary = components['schemas']['AmendmentSummary']
+export type AmendmentDetail = components['schemas']['AmendmentDetail']
+export type UpdateAmendment = components['schemas']['UpdateAmendment']
+export type PortalAmendment = components['schemas']['PortalAmendment']
+export type PortalAmendmentSummary = components['schemas']['PortalAmendmentSummary']
+export type AmendmentDecisionRequest = components['schemas']['AmendmentDecisionRequest']
