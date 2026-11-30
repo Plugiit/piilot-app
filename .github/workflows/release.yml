@@ -9,8 +9,13 @@ name: Release
 # informations de deploiement.
 #
 # L'image construite est publiee sur ghcr.io/plugiit/piilot-app, pour amd64 et
-# arm64, taguee X.Y.Z et X.Y, plus `latest` hors pre-version. Les notes sont preparees
-# avant : un CHANGELOG incomplet arrete tout avant qu'une image parte.
+# arm64, taguee X.Y.Z ; X.Y et `latest` seulement si ce tag est la plus haute
+# version stable de sa serie, ou de toutes. Les notes sont preparees avant : un
+# CHANGELOG incomplet arrete tout avant qu'une image parte.
+#
+# Un tag repousse (reecriture d'historique, relance) doit pouvoir rejouer ce
+# workflow sans degat : il ne fait pas reculer `latest` ni X.Y, et met a jour
+# une release existante au lieu d'echouer.
 on:
   push:
     tags: ["v[0-9]*"]
@@ -94,16 +99,50 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      # Tags X.Y.Z et X.Y, `latest` seulement hors pre-version (1.0.0-rc.1
-      # ne remplace pas la derniere version stable).
+      # `latest` et X.Y ne suivent que la plus haute version stable, de toutes
+      # pour l'un, de la serie X.Y pour l'autre. Le 2026-11-16, v1.5.0 et
+      # v1.6.0 ont ete repoussees ensemble ; le run v1.5.0 a fini dernier et
+      # `latest` est revenu a la 1.5.0, plus ancienne que la base deja migree
+      # par la 1.6.0 : le serveur ne demarrait plus. Une pre-version
+      # (1.0.0-rc.1) ne fait avancer ni l'un ni l'autre.
+      - name: Determine si ce tag fait avancer latest et X.Y
+        id: channels
+        run: |
+          latest=false
+          minor=false
+          case "$GITHUB_REF_NAME" in
+            *-*)
+              echo "$GITHUB_REF_NAME est une pre-version : ni latest ni X.Y."
+              ;;
+            *)
+              # Versions stables (sans suffixe -rc...), de la plus basse a la
+              # plus haute : sort -V range v1.10.0 apres v1.9.0.
+              stable="$(git tag -l 'v[0-9]*' | grep -v -- '-' | sort -V)"
+              series="${GITHUB_REF_NAME%.*}"
+              highest="$(printf '%s\n' "$stable" | tail -n 1)"
+              highest_in_series="$(printf '%s\n' "$stable" \
+                | awk -v prefix="$series." 'index($0, prefix) == 1' | tail -n 1)"
+              if [ "$highest" = "$GITHUB_REF_NAME" ]; then latest=true; fi
+              if [ "$highest_in_series" = "$GITHUB_REF_NAME" ]; then minor=true; fi
+              echo "Plus haute version stable : $highest ; de la serie $series : $highest_in_series."
+              echo "$GITHUB_REF_NAME : latest=$latest, ${series#v}=$minor."
+              ;;
+          esac
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          echo "minor=$minor" >> "$GITHUB_OUTPUT"
+
       - name: Calcule les tags de l'image
         id: meta
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.IMAGE }}
+          # `latest` est pose explicitement ci-dessous, jamais par defaut.
+          flavor: |
+            latest=false
           tags: |
             type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ steps.channels.outputs.minor }}
+            type=raw,value=latest,enable=${{ steps.channels.outputs.latest }}
           labels: |
             org.opencontainers.image.title=Piilot
             org.opencontainers.image.licenses=AGPL-3.0-only
@@ -122,15 +161,29 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      # « Latest » sur GitHub suit la meme regle que l'image : c'est
+      # /releases/latest que les instances interrogent pour annoncer une mise
+      # a jour. Une release deja publiee (tag repousse, run relance) est mise a
+      # jour plutot que de faire echouer le run.
       - name: Publie la release GitHub
         env:
           GH_TOKEN: ${{ github.token }}
           TITLE: ${{ steps.notes.outputs.title }}
+          IS_LATEST: ${{ steps.channels.outputs.latest }}
         run: |
-          flags=""
+          flags=("--latest=$IS_LATEST")
           # Une pre-version (1.0.0-rc.1) n'est pas proposee comme « Latest ».
-          case "$GITHUB_REF_NAME" in *-*) flags="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" \
-            --title "$TITLE" \
-            --notes-file notes.md \
-            --verify-tag $flags
+          case "$GITHUB_REF_NAME" in *-*) flags+=(--prerelease) ;; esac
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "La release $GITHUB_REF_NAME existe deja : titre, notes et statut mis a jour."
+            gh release edit "$GITHUB_REF_NAME" \
+              --title "$TITLE" \
+              --notes-file notes.md \
+              "${flags[@]}"
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              --title "$TITLE" \
+              --notes-file notes.md \
+              --verify-tag \
+              "${flags[@]}"
+          fi
