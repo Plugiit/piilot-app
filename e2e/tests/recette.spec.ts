@@ -51,5 +51,11 @@ test.describe('PV de recette', () => {
     await expect(page.getByText('Clos', { exact: true })).toBeVisible()
     await expect(page.getByText(/Corrigée le/)).toBeVisible()
     await expect(page.getByText(/Garantie jusqu’au/)).toBeVisible()
+
+    // La cloture valide le livrable recette, avec le PV pour origine.
+    await page.goto(`/pm/projets/${project.id}/livrables`)
+    await expect(page.getByText('PV n° 1', { exact: true })).toBeVisible()
+    await portal.goto(`/client/livrables/${deliverable.id}`)
+    await expect(portal.getByText(/Validée le .*avec le procès-verbal de recette n° 1/)).toBeVisible()
   })
 })
