@@ -428,11 +428,13 @@ CREATE TABLE project_amendments (
     id             uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
     project_id     uuid NOT NULL REFERENCES projects (id) ON DELETE CASCADE,
     -- Le ticket « evolution » d'ou il part : la demande du client et son fil.
-    ticket_id      uuid NOT NULL REFERENCES tickets (id),
+    -- Un ticket ne se supprime que logiquement : la cascade ne joue qu'avec
+    -- son projet, et la garde la refuse pour un avenant emis.
+    ticket_id      uuid NOT NULL REFERENCES tickets (id) ON DELETE CASCADE,
     numero         integer,
     title          text NOT NULL,
     -- Perimetre : ce qui est ajoute, en texte.
-    scope          text NOT NULL,
+    scope          text NOT NULL DEFAULT '',
     -- Montant HT en centimes. Nul tant que l'avenant n'est pas chiffre.
     amount_cents   bigint,
     -- Allongement du delai, en jours.
@@ -498,6 +500,32 @@ CREATE INDEX project_amendments_ticket_idx ON project_amendments (ticket_id);
   (si l'échéance existe), puis pose `applied_at`, dans une transaction. Rien
   n'est fait automatiquement : l'équipe a pu ajuster le projet entre-temps.
 - Le client voit le montant et les heures : ce sont les siens.
+
+Précisions du lot 4 :
+
+- **Brouillon prérempli.** Le titre vaut « Avenant : » suivi du sujet du
+  ticket, le périmètre reprend sa description. Un avenant retiré ou refusé
+  est remplacé par le brouillon suivant du même ticket (`replaces_id`, posé
+  par le serveur). L'API accepte plusieurs avenants par ticket ; l'écran
+  masque « Rédiger un avenant » tant qu'un brouillon ou un avenant en attente
+  existe, pour éviter les doublons.
+- **Montant à zéro admis.** Un avenant qui ne fait qu'allonger le délai
+  s'émet à « 0,00 € HT ». L'émission exige un montant posé, pas un montant
+  positif.
+- **La phrase validée porte le montant.** « J'accepte l'avenant n° 2 « … »
+  au projet …, d'un montant de 1 250,00 € HT, émis le …, d'empreinte
+  SHA-256 …, au nom de … ». Sans `budgets.read`, l'écran de l'agence montre
+  qui a répondu et quand, mais pas la phrase. L'adresse IP et l'agent de la
+  réponse restent réservés à `documents.manage`, comme pour un document.
+- **Ni relance ni acceptation tacite.** Un avenant engage une dépense : il
+  attend la réponse du client, ou son retrait par l'agence. Il compte dans
+  `client_actions_pending` et apparaît dans les actions de l'accueil du
+  portail tant qu'il attend.
+- **Notification** `amendment_decided` aux administrateurs, à l'équipe du
+  projet et à qui a émis l'avenant ; elle mène à l'écran de l'avenant.
+- **Fiche ticket.** Le montant de la liste `amendments` est retiré de la
+  réponse sans `budgets.read`, dans le handler, comme sur l'écran de
+  l'avenant.
 
 ### 1.5 Projets, clients et dérogations
 
@@ -741,7 +769,7 @@ Chaque requête part du client de l'appelant, dans le SQL :
 | Écran | Route | Permission | Ce qu'elle rend ou fait |
 |---|---|---|---|
 | **Tableau de bord** | `GET /client/dashboard` | `projects.read` | Les documents qui attendent un geste rejoignent les actions requises (`kind: document`) |
-| **Fiche projet, onglet Documents** | `GET /client/projects/:id` | `projects.read` | La page sert déjà l'onglet Documents (fichiers partagés) : elle porte aussi `documents` (publiés, 100 au plus) et `documents_pending`. Un endpoint par vue : pas de route à part. Les PV et avenants s'y ajouteront |
+| **Fiche projet, onglet Documents** | `GET /client/projects/:id` | `projects.read` | La page sert déjà l'onglet Documents (fichiers partagés) : elle porte aussi `documents` (publiés, 100 au plus) et `documents_pending`. Un endpoint par vue : pas de route à part. Elle porte aussi `acceptance_reports` et `amendments` (émis seulement) |
 | **Document** `/client/documents/$id` | `GET /client/documents/:id` | `documents.read` | Version courante, versions publiées antérieures, accusés de la version courante (qui, quand), phrases à afficher |
 | | `GET /client/document-versions/:id/file` | `documents.read` | Le PDF (inscrit au journal, comme `/client/files/:id`) |
 | | `POST /client/document-versions/:id/acknowledgements` `{decision, sha256}` | `documents.acknowledge` | 201 à la création, 200 quand l'accusé existait déjà (idempotent par compte) ; 409 `VERSION_CHANGED` si la version n'est plus la courante ou si l'empreinte diffère |
