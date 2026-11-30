@@ -11,7 +11,7 @@ de release GitHub. Voir « Publier une version » dans le README.
 
 <!-- releases -->
 
-## [1.7.1] — Correctifs
+## [1.7.1] — Correctifs · 2026-11-30
 
 Trois correctifs après la 1.7.0 : un PV de recette clos valide ses livrables, le client lit un libellé clair quand son site tombe, et l'adresse du visiteur est la bonne derrière Cloudflare.
 
