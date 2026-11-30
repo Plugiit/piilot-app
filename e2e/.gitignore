@@ -1,0 +1,5 @@
+node_modules/
+# Session admin ecrite par global-setup.ts : un cookie de test, jamais versionne.
+.auth/
+playwright-report/
+test-results/

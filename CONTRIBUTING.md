@@ -83,15 +83,16 @@ reproduire ; la correction est publiée avant toute divulgation.
    le [README](README.md#développement)) : Go 1.26, Node 24, Docker.
 3. Écrire le changement **et ses tests**.
 4. Lancer `make check` : gofmt, vet, tests Go, routes, lint, types et tests
-   du front. Une pull request qui ne passe pas `make check` ne sera pas
-   relue.
+   du front, types des parcours de bout en bout (`cd web && npm ci` et
+   `cd e2e && npm ci` une fois avant). Une pull request qui ne passe pas
+   `make check` ne sera pas relue.
 5. Ouvrir la pull request vers `master` en expliquant **pourquoi** le
    changement est nécessaire, pas seulement ce qu'il fait. Ajouter une
    capture pour tout changement visible.
 
 La CI reconstruit l'image de production, ce qui rejoue toutes les
-vérifications, et lance les tests d'intégration contre un vrai Postgres. Elle
-doit être verte avant la fusion.
+vérifications, lance les tests d'intégration contre un vrai Postgres et les
+parcours de bout en bout contre l'image. Elle doit être verte avant la fusion.
 
 Une pull request = un sujet. Un correctif de bug ne s'accompagne pas d'un
 remaniement sans rapport : il se propose à part.
@@ -210,6 +211,10 @@ clair, c'est le code qu'il faut changer.
 - Les tests d'intégration (tag `integration`) exigent une vraie base : sans
   `TEST_DATABASE_URL`, ils **échouent**, ils ne sont jamais ignorés en
   silence. `make -C api test-integration` les lance contre la base locale.
+- Les parcours de bout en bout (`e2e/`, Playwright) jouent les usages clés
+  dans un navigateur, contre l'image de production : `make e2e`. Un nouvel
+  écran ou un nouveau parcours arrive avec le sien ; la marche à suivre est
+  dans [e2e/README.md](e2e/README.md).
 
 ## Base de données
 

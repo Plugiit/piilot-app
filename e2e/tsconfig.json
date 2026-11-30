@@ -1,0 +1,24 @@
+{
+  /* Verification de types seule : Playwright transpile les tests lui-meme et
+     ne verifie rien. Sans ce passage, une fabrique cassee par un changement du
+     contrat OpenAPI ne se verrait qu'a l'execution. */
+  "compilerOptions": {
+    "target": "es2023",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "verbatimModuleSyntax": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "skipLibCheck": true,
+
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  "include": ["*.ts", "support", "tests"]
+}
