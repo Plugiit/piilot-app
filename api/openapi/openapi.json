@@ -15197,6 +15197,472 @@
           }
         }
       }
+    },
+    "/api/v1/admin/projects/{id}/acceptance-reports": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Identifiant du projet",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Rediger un PV de recette",
+        "description": "Ouvre un brouillon : conditions reprises des reglages, livrables du projet qui ont une version proposes coches. Apres un PV refuse, le brouillon le remplace. Exige documents.write.",
+        "operationId": "createAcceptanceReport",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Brouillon cree",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptanceReportDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string",
+                    "description": "Vide : « Procès-verbal de recette »."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/acceptance-reports/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Identifiant du PV",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Ecran d'un PV de recette",
+        "description": "Le PV, ses livrables, ses envois, la reponse du client et les reserves avec l'etat de leur ticket. Au brouillon : les livrables du projet a cocher. Adresses et IP seulement avec documents.manage. Exige documents.read.",
+        "operationId": "getAcceptanceReport",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Le PV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptanceReportDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Modifier un brouillon de PV",
+        "description": "Titre, notes, conditions et livrables d'un brouillon. Un PV emis rend 409 REPORT_ISSUED. Exige documents.write.",
+        "operationId": "updateAcceptanceReport",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Le PV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptanceReportDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "REPORT_ISSUED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAcceptanceReport"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Supprimer un brouillon de PV",
+        "description": "Seulement un brouillon : un PV emis rend 409 REPORT_ISSUED. Exige documents.write.",
+        "operationId": "deleteAcceptanceReport",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Brouillon supprime"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "REPORT_ISSUED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/acceptance-reports/{id}/issue": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Identifiant du PV",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Emettre un PV de recette",
+        "description": "Fige le contenu (livrables, empreinte SHA-256 de chaque fichier relue sur le disque, conditions, notes) et son empreinte, attribue le numero, previent les comptes du portail par e-mail et inscrit l'envoi. 409 NO_PORTAL_RECIPIENT sans compte du portail, REPORT_PENDING si un autre PV attend deja, DELIVERABLE_CHANGED si un livrable a recu une version depuis le brouillon. Exige documents.write.",
+        "operationId": "issueAcceptanceReport",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "PV emis",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AcceptanceReportDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "NO_PORTAL_RECIPIENT, REPORT_ISSUED, REPORT_PENDING, DELIVERABLE_CHANGED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/documents/settings": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Reglages de la recette",
+        "description": "Relances, delai de recette tacite et garantie repris par chaque nouveau PV. Exige documents.manage.",
+        "operationId": "getDocumentSettings",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Les reglages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Changer les reglages de la recette",
+        "description": "Les PV deja crees gardent leurs conditions. Une relance a moins de deux jours de la recette tacite est refusee. Exige documents.manage.",
+        "operationId": "updateDocumentSettings",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Les reglages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptanceTerms"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/client/acceptance-reports/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Identifiant du PV",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "client"
+        ],
+        "summary": "Page d'un PV de recette",
+        "description": "Un PV emis d'un projet du client de l'appelant : contenu fige, echeance de la recette tacite, phrases des trois reponses, reserves et leurs tickets. Exige documents.read.",
+        "operationId": "getPortalAcceptanceReport",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Le PV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalAcceptanceReport"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/client/acceptance-reports/{id}/decision": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Identifiant du PV",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "tags": [
+          "client"
+        ],
+        "summary": "Repondre a un PV de recette",
+        "description": "Sans reserves, avec reserves (au moins une) ou refus (un motif). L'accuse, l'issue du PV et un ticket anomalie par reserve sont ecrits dans une seule transaction ; un recu part par e-mail. Une empreinte ou une phrase qui ne sont plus celles du serveur rendent 409 VERSION_CHANGED ; un PV deja tranche, 409 REPORT_DECIDED. Exige documents.acknowledge.",
+        "operationId": "decidePortalAcceptanceReport",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Reponse enregistree",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalAcceptanceReport"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "VERSION_CHANGED, REPORT_DECIDED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptanceDecisionRequest"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -17325,7 +17791,10 @@
               "domain_check_failed",
               "site_update_failed",
               "site_incident_opened",
-              "document_accepted"
+              "document_accepted",
+              "acceptance_decided",
+              "acceptance_tacit",
+              "acceptance_closed"
             ]
           },
           "payload": {
@@ -18073,7 +18542,8 @@
           "priority",
           "subject",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "warranty"
         ],
         "properties": {
           "id": {
@@ -18137,6 +18607,16 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "warranty": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "sous_garantie",
+              "facturable",
+              null
+            ],
+            "description": "Anomalie creee pendant la garantie ouverte par le dernier PV accepte du projet (sous_garantie) ou apres (facturable). Nul sinon."
           }
         }
       },
@@ -21224,7 +21704,8 @@
           "maintenance",
           "site_health",
           "documents",
-          "documents_pending"
+          "documents_pending",
+          "acceptance_reports"
         ],
         "properties": {
           "id": {
@@ -21335,6 +21816,13 @@
           "documents_pending": {
             "type": "integer",
             "description": "Documents qui attendent la lecture ou l'acceptation du client."
+          },
+          "acceptance_reports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalAcceptanceSummary"
+            },
+            "description": "PV de recette emis, vingt au plus."
           }
         }
       },
@@ -23128,6 +23616,7 @@
             "enum": [
               "deliverable",
               "document",
+              "acceptance",
               "project_waiting"
             ]
           },
@@ -28140,6 +28629,13 @@
           "is_internal": {
             "type": "boolean",
             "description": "Projet interne : aucun client a prevenir."
+          },
+          "acceptance_reports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AcceptanceReportSummary"
+            },
+            "description": "Les vingt derniers PV de recette, brouillons compris."
           }
         },
         "required": [
@@ -28148,7 +28644,8 @@
           "page",
           "page_size",
           "client_actions_pending",
-          "is_internal"
+          "is_internal",
+          "acceptance_reports"
         ]
       },
       "DocumentAcknowledgement": {
@@ -28568,6 +29065,894 @@
           "read_by_me",
           "accepted_by_me"
         ]
+      },
+      "AcceptanceTerms": {
+        "type": "object",
+        "description": "Conditions d'un PV de recette : relances, recette tacite, garantie.",
+        "properties": {
+          "reminder_days": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "Relances, en jours apres l'emission : une a trois, croissantes, la derniere au moins deux jours avant la recette tacite."
+          },
+          "tacit_after_days": {
+            "type": "integer",
+            "description": "Delai de la recette tacite, en jours apres l'emission (7 a 90)."
+          },
+          "warranty_months": {
+            "type": "integer",
+            "description": "Garantie ouverte par le PV, en mois (0 a 24)."
+          }
+        },
+        "required": [
+          "reminder_days",
+          "tacit_after_days",
+          "warranty_months"
+        ]
+      },
+      "DocumentSettings": {
+        "type": "object",
+        "description": "Reglages de la recette, repris par chaque nouveau PV.",
+        "properties": {
+          "reminder_days": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "tacit_after_days": {
+            "type": "integer"
+          },
+          "warranty_months": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "reminder_days",
+          "tacit_after_days",
+          "warranty_months",
+          "updated_at"
+        ]
+      },
+      "AcceptanceOutcome": {
+        "type": "string",
+        "enum": [
+          "sans_reserves",
+          "avec_reserves",
+          "refus",
+          "tacite"
+        ],
+        "description": "Issue d'un PV : la reponse du client, ou tacite quand le delai est passe apres relances."
+      },
+      "AcceptanceStatus": {
+        "type": "string",
+        "enum": [
+          "brouillon",
+          "en_attente",
+          "reserves",
+          "clos",
+          "refuse"
+        ],
+        "description": "Etat d'un PV : brouillon, en attente du client, accepte avec des reserves ouvertes, clos, refuse."
+      },
+      "AcceptanceReportSummary": {
+        "type": "object",
+        "description": "Un PV de recette dans une liste.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "numero": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Nul au brouillon : attribue a l'emission."
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AcceptanceStatus"
+          },
+          "outcome": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AcceptanceOutcome"
+              }
+            ],
+            "nullable": true
+          },
+          "issued_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "tacit_due_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "reservations_open": {
+            "type": "integer"
+          },
+          "closed_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "warranty_ends_on": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "numero",
+          "title",
+          "status",
+          "outcome",
+          "issued_at",
+          "tacit_due_at",
+          "decided_at",
+          "reservations_open",
+          "closed_at",
+          "warranty_ends_on",
+          "created_at"
+        ]
+      },
+      "AcceptanceItem": {
+        "type": "object",
+        "description": "Un livrable recette, et la version retenue.",
+        "properties": {
+          "deliverable": {
+            "$ref": "#/components/schemas/DeliverableRef"
+          },
+          "version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "filename": {
+            "type": "string",
+            "description": "Vide pour un lien."
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "url": {
+            "type": "string",
+            "description": "Vide pour un fichier."
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Empreinte du fichier, figee a l'emission ; vide au brouillon et pour un lien."
+          },
+          "outdated": {
+            "type": "boolean",
+            "description": "Brouillon : une version plus recente est arrivee depuis."
+          }
+        },
+        "required": [
+          "deliverable",
+          "version_id",
+          "version",
+          "filename",
+          "size_bytes",
+          "url",
+          "sha256",
+          "outdated"
+        ]
+      },
+      "AcceptanceCandidate": {
+        "type": "object",
+        "description": "Un livrable du projet qu'un brouillon peut retenir, a sa version courante.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "en_attente",
+              "valide",
+              "retours"
+            ],
+            "description": "Decision du client sur cette version."
+          },
+          "selected": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "version_id",
+          "version",
+          "decision",
+          "selected"
+        ]
+      },
+      "AcceptanceReminder": {
+        "type": "object",
+        "description": "Un envoi du PV au client : rang 0 a l'emission, puis chaque relance.",
+        "properties": {
+          "rank": {
+            "type": "integer"
+          },
+          "sent_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "recipient_count": {
+            "type": "integer"
+          },
+          "recipients": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Vide sans documents.manage, et apres la duree de conservation."
+          }
+        },
+        "required": [
+          "rank",
+          "sent_at",
+          "recipient_count",
+          "recipients"
+        ]
+      },
+      "AcceptanceDecision": {
+        "type": "object",
+        "description": "Reponse du client a un PV, telle que l'agence la lit.",
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "sans_reserves",
+              "avec_reserves",
+              "refus"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor_name": {
+            "type": "string"
+          },
+          "actor_email": {
+            "type": "string"
+          },
+          "client_name": {
+            "type": "string"
+          },
+          "statement": {
+            "type": "string",
+            "description": "Phrase exacte validee par le client."
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Empreinte du contenu du PV, en hexadecimal."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Motif d'un refus ; vide sinon."
+          },
+          "ip": {
+            "type": "string",
+            "description": "Vide sans documents.manage."
+          },
+          "user_agent": {
+            "type": "string",
+            "description": "Vide sans documents.manage."
+          }
+        },
+        "required": [
+          "outcome",
+          "at",
+          "actor_name",
+          "actor_email",
+          "client_name",
+          "statement",
+          "sha256",
+          "reason",
+          "ip",
+          "user_agent"
+        ]
+      },
+      "AcceptanceTicket": {
+        "type": "object",
+        "description": "Le ticket ouvert par une reserve.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "numero": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "Statut du ticket ; sur le portail, son libelle pour le client."
+          }
+        },
+        "required": [
+          "id",
+          "numero",
+          "subject",
+          "status"
+        ]
+      },
+      "AcceptanceReservation": {
+        "type": "object",
+        "description": "Une reserve du client, ou un point d'un refus, et son ticket.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "deliverable": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DeliverableRef"
+              }
+            ],
+            "nullable": true
+          },
+          "description": {
+            "type": "string"
+          },
+          "ticket": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AcceptanceTicket"
+              }
+            ],
+            "nullable": true
+          },
+          "lifted_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "lifted_how": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "corrigee",
+              "sans_suite",
+              null
+            ],
+            "description": "corrigee (ticket termine) ou sans_suite (ticket annule ou supprime)."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "deliverable",
+          "description",
+          "ticket",
+          "lifted_at",
+          "lifted_how",
+          "created_at"
+        ]
+      },
+      "AcceptanceReportDetail": {
+        "type": "object",
+        "description": "Ecran d'un PV de recette, cote agence.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "numero": {
+            "type": "integer",
+            "nullable": true
+          },
+          "title": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AcceptanceStatus"
+          },
+          "outcome": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AcceptanceOutcome"
+              }
+            ],
+            "nullable": true
+          },
+          "project": {
+            "$ref": "#/components/schemas/DeliverableRef"
+          },
+          "client": {
+            "$ref": "#/components/schemas/DeliverableRef"
+          },
+          "is_internal": {
+            "type": "boolean"
+          },
+          "terms": {
+            "$ref": "#/components/schemas/AcceptanceTerms"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AcceptanceItem"
+            },
+            "description": "Emis : les livrables du contenu fige."
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AcceptanceCandidate"
+            },
+            "description": "Brouillon seulement : les livrables du projet a cocher."
+          },
+          "issued_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "tacit_due_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Empreinte du contenu fige ; vide au brouillon."
+          },
+          "reminders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AcceptanceReminder"
+            }
+          },
+          "next_reminder_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "En attente : la prochaine relance."
+          },
+          "tacit_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "En attente : date a partir de laquelle le PV sera repute accepte si les relances partent a l'heure."
+          },
+          "tacit_blocked": {
+            "type": "string",
+            "enum": [
+              "",
+              "no_recipient",
+              "mail_disabled"
+            ],
+            "description": "En attente : pourquoi la recette tacite ne court pas. Vide sinon."
+          },
+          "portal_recipients": {
+            "type": "integer",
+            "description": "Comptes du portail actifs du client."
+          },
+          "decision": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AcceptanceDecision"
+              }
+            ],
+            "nullable": true
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "warranty_ends_on": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "closed_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "reservations_open": {
+            "type": "integer"
+          },
+          "reservations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AcceptanceReservation"
+            }
+          },
+          "replaces_id": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "PV refuse que celui-ci remplace."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "numero",
+          "title",
+          "notes",
+          "status",
+          "outcome",
+          "project",
+          "client",
+          "is_internal",
+          "terms",
+          "items",
+          "candidates",
+          "issued_at",
+          "tacit_due_at",
+          "sha256",
+          "reminders",
+          "next_reminder_at",
+          "tacit_at",
+          "tacit_blocked",
+          "portal_recipients",
+          "decision",
+          "decided_at",
+          "warranty_ends_on",
+          "closed_at",
+          "reservations_open",
+          "reservations",
+          "replaces_id",
+          "created_at"
+        ]
+      },
+      "UpdateAcceptanceReport": {
+        "type": "object",
+        "description": "Modification d'un brouillon. Un champ absent garde sa valeur.",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "reminder_days": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "tacit_after_days": {
+            "type": "integer"
+          },
+          "warranty_months": {
+            "type": "integer"
+          },
+          "deliverable_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Remplace les livrables retenus, chacun a sa version courante."
+          }
+        }
+      },
+      "PortalAcceptanceStatements": {
+        "type": "object",
+        "description": "Phrases des trois reponses possibles, composees par le serveur.",
+        "properties": {
+          "sans_reserves": {
+            "type": "string"
+          },
+          "avec_reserves": {
+            "type": "string"
+          },
+          "refus": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "sans_reserves",
+          "avec_reserves",
+          "refus"
+        ]
+      },
+      "PortalAcceptanceDecision": {
+        "type": "object",
+        "description": "Reponse donnee a un PV, telle que le client la lit.",
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "sans_reserves",
+              "avec_reserves",
+              "refus"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor_name": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "outcome",
+          "at",
+          "actor_name",
+          "mine",
+          "reason"
+        ]
+      },
+      "PortalAcceptanceReport": {
+        "type": "object",
+        "description": "Page d'un PV de recette sur le portail.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "numero": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AcceptanceStatus"
+          },
+          "outcome": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AcceptanceOutcome"
+              }
+            ],
+            "nullable": true
+          },
+          "project": {
+            "$ref": "#/components/schemas/DeliverableRef"
+          },
+          "client_name": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AcceptanceItem"
+            }
+          },
+          "terms": {
+            "$ref": "#/components/schemas/AcceptanceTerms"
+          },
+          "issued_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Empreinte du contenu du PV."
+          },
+          "tacit_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "En attente : sans reponse, la recette sera reputee acceptee a partir de cette date."
+          },
+          "statements": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalAcceptanceStatements"
+              }
+            ],
+            "nullable": true,
+            "description": "En attente seulement."
+          },
+          "decision": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PortalAcceptanceDecision"
+              }
+            ],
+            "nullable": true
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "warranty_ends_on": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "closed_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "reservations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AcceptanceReservation"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "numero",
+          "title",
+          "notes",
+          "status",
+          "outcome",
+          "project",
+          "client_name",
+          "items",
+          "terms",
+          "issued_at",
+          "sha256",
+          "tacit_at",
+          "statements",
+          "decision",
+          "decided_at",
+          "warranty_ends_on",
+          "closed_at",
+          "reservations"
+        ]
+      },
+      "PortalAcceptanceSummary": {
+        "type": "object",
+        "description": "Un PV emis, dans la fiche projet du portail.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "numero": {
+            "type": "integer",
+            "nullable": true
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/AcceptanceStatus"
+          },
+          "outcome": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AcceptanceOutcome"
+              }
+            ],
+            "nullable": true
+          },
+          "issued_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "decided_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "reservations_open": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "numero",
+          "title",
+          "status",
+          "outcome",
+          "issued_at",
+          "decided_at",
+          "reservations_open"
+        ]
+      },
+      "AcceptanceDecisionRequest": {
+        "type": "object",
+        "required": [
+          "outcome",
+          "sha256",
+          "statement"
+        ],
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "sans_reserves",
+              "avec_reserves",
+              "refus"
+            ]
+          },
+          "reservations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "description"
+              ],
+              "properties": {
+                "deliverable_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "nullable": true,
+                  "description": "Livrable vise, s'il est precise."
+                },
+                "description": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Avec reserves : au moins une. Refus : facultatives, les points a reprendre. Au plus 20, chacune devient un ticket."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Motif, exige pour un refus."
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Empreinte affichee, en hexadecimal."
+          },
+          "statement": {
+            "type": "string",
+            "description": "La phrase affichee pour cette reponse. Une phrase qui n'est plus celle que le serveur compose rend 409 VERSION_CHANGED."
+          }
+        }
       }
     }
   }

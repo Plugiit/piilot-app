@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -147,6 +148,8 @@ type ProjectDocumentsPage struct {
 	ClientActionsPending int `json:"client_actions_pending"`
 	// Un projet interne n'a pas de client a prevenir.
 	IsInternal bool `json:"is_internal"`
+	// Les vingt derniers PV de recette, brouillons compris.
+	AcceptanceReports []AcceptanceReportSummary `json:"acceptance_reports"`
 }
 
 // DocumentAcknowledgement est un accuse, tel que l'agence le lit.
@@ -304,9 +307,15 @@ func (s *DocumentService) ProjectDocuments(ctx context.Context, projectID uuid.U
 		items = append(items, item)
 	}
 
+	reports, err := projectAcceptanceReports(ctx, s.q, projectID)
+	if err != nil {
+		return ProjectDocumentsPage{}, err
+	}
+
 	return ProjectDocumentsPage{
 		Items: items, Total: total, Page: page, PageSize: documentPageSize,
 		ClientActionsPending: int(project.ClientActionsPending), IsInternal: project.IsInternal,
+		AcceptanceReports: reports,
 	}, nil
 }
 
@@ -1200,7 +1209,8 @@ func cleanDocumentTitle(raw string) (string, error) {
 // --- Conservation -------------------------------------------------------------
 
 // PurgeEvidence retire l'identite des accuses plus vieux que la duree de
-// conservation. Ce qui prouve reste : empreinte, date, decision, phrase.
+// conservation, et les adresses des relances de PV. Ce qui prouve reste :
+// empreinte, date, decision, phrase, nombre de destinataires.
 func (s *DocumentService) PurgeEvidence(ctx context.Context) (int64, error) {
 	if s.retention <= 0 {
 		return 0, nil
@@ -1216,14 +1226,32 @@ func (s *DocumentService) PurgeEvidence(ctx context.Context) (int64, error) {
 	if err := q.SetEvidencePurge(ctx); err != nil {
 		return 0, fmt.Errorf("declaration de la purge : %w", err)
 	}
-	n, err := q.PurgeAcknowledgementIdentities(ctx, s.now().Add(-s.retention))
+	cutoff := s.now().Add(-s.retention)
+	n, err := q.PurgeAcknowledgementIdentities(ctx, cutoff)
 	if err != nil {
 		return 0, fmt.Errorf("anonymisation des accuses : %w", err)
+	}
+	reminders, err := q.PurgeAcceptanceReminderRecipients(ctx, cutoff)
+	if err != nil {
+		return 0, fmt.Errorf("anonymisation des relances : %w", err)
+	}
+
+	// Des compteurs seulement : le journal est en ajout seul.
+	if n+reminders > 0 {
+		details, err := json.Marshal(map[string]any{"acknowledgements": n, "reminders": reminders, "cutoff": cutoff})
+		if err != nil {
+			return 0, fmt.Errorf("details de l'audit : %w", err)
+		}
+		if err := q.InsertAudit(ctx, db.InsertAuditParams{
+			Action: "evidence.purged", TargetType: "acknowledgement", TargetID: "", Details: details,
+		}); err != nil {
+			return 0, fmt.Errorf("audit : %w", err)
+		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return 0, fmt.Errorf("validation de la transaction : %w", err)
 	}
 
-	return n, nil
+	return n + reminders, nil
 }

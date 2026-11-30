@@ -499,6 +499,15 @@ func (s *RgpdExportService) sectionsOf(subjectType string, id uuid.UUID) ([]rgpd
 			{"acknowledgements", func(ctx context.Context, a uuid.UUID) ([]rgpdRow, error) {
 				return rowsOf(q.RgpdClientAcknowledgements(ctx, db.RgpdClientAcknowledgementsParams{Subject: id, After: a, PageSize: n}))
 			}},
+			{"acceptance_reports", func(ctx context.Context, a uuid.UUID) ([]rgpdRow, error) {
+				return rowsOf(q.RgpdClientAcceptanceReports(ctx, db.RgpdClientAcceptanceReportsParams{Subject: id, After: a, PageSize: n}))
+			}},
+			{"acceptance_reservations", func(ctx context.Context, a uuid.UUID) ([]rgpdRow, error) {
+				return rowsOf(q.RgpdClientAcceptanceReservations(ctx, db.RgpdClientAcceptanceReservationsParams{Subject: id, After: a, PageSize: n}))
+			}},
+			{"acceptance_report_reminders", func(ctx context.Context, a uuid.UUID) ([]rgpdRow, error) {
+				return rowsOf(q.RgpdClientAcceptanceReminders(ctx, db.RgpdClientAcceptanceRemindersParams{Subject: id, After: a, PageSize: n}))
+			}},
 		}
 		files := func(ctx context.Context, a uuid.UUID) ([]rgpdFile, error) {
 			rows, err := q.RgpdClientFiles(ctx, db.RgpdClientFilesParams{Subject: id, After: a, PageSize: n})

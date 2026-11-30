@@ -374,6 +374,135 @@ func (q *Queries) MarkRgpdExportExpired(ctx context.Context, id uuid.UUID) error
 	return err
 }
 
+const rgpdClientAcceptanceReminders = `-- name: RgpdClientAcceptanceReminders :many
+SELECT m.id AS id, to_jsonb(m)::jsonb AS data
+FROM acceptance_report_reminders m
+JOIN acceptance_reports r ON r.id = m.report_id
+WHERE r.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = $1::uuid)
+  AND m.id > $2::uuid
+ORDER BY m.id
+LIMIT $3
+`
+
+type RgpdClientAcceptanceRemindersParams struct {
+	Subject  uuid.UUID `json:"subject"`
+	After    uuid.UUID `json:"after"`
+	PageSize int32     `json:"page_size"`
+}
+
+type RgpdClientAcceptanceRemindersRow struct {
+	ID   uuid.UUID `json:"id"`
+	Data []byte    `json:"data"`
+}
+
+// Client : les envois de ces PV a ses comptes, et leurs destinataires.
+func (q *Queries) RgpdClientAcceptanceReminders(ctx context.Context, arg RgpdClientAcceptanceRemindersParams) ([]RgpdClientAcceptanceRemindersRow, error) {
+	rows, err := q.db.Query(ctx, rgpdClientAcceptanceReminders, arg.Subject, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RgpdClientAcceptanceRemindersRow{}
+	for rows.Next() {
+		var i RgpdClientAcceptanceRemindersRow
+		if err := rows.Scan(&i.ID, &i.Data); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const rgpdClientAcceptanceReports = `-- name: RgpdClientAcceptanceReports :many
+SELECT r.id AS id,
+       (to_jsonb(r) - 'content'::text - 'content_sha256'::text || jsonb_build_object(
+           'content', CASE WHEN r.content IS NULL THEN NULL ELSE convert_from(r.content, 'UTF8')::jsonb END,
+           'content_sha256', encode(r.content_sha256, 'hex')))::jsonb AS data
+FROM acceptance_reports r
+WHERE r.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = $1::uuid)
+  AND r.id > $2::uuid
+ORDER BY r.id
+LIMIT $3
+`
+
+type RgpdClientAcceptanceReportsParams struct {
+	Subject  uuid.UUID `json:"subject"`
+	After    uuid.UUID `json:"after"`
+	PageSize int32     `json:"page_size"`
+}
+
+type RgpdClientAcceptanceReportsRow struct {
+	ID   uuid.UUID `json:"id"`
+	Data []byte    `json:"data"`
+}
+
+// Client : les PV de recette de ses projets, contenu fige et empreinte
+// compris.
+func (q *Queries) RgpdClientAcceptanceReports(ctx context.Context, arg RgpdClientAcceptanceReportsParams) ([]RgpdClientAcceptanceReportsRow, error) {
+	rows, err := q.db.Query(ctx, rgpdClientAcceptanceReports, arg.Subject, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RgpdClientAcceptanceReportsRow{}
+	for rows.Next() {
+		var i RgpdClientAcceptanceReportsRow
+		if err := rows.Scan(&i.ID, &i.Data); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const rgpdClientAcceptanceReservations = `-- name: RgpdClientAcceptanceReservations :many
+SELECT s.id AS id, to_jsonb(s)::jsonb AS data
+FROM acceptance_reservations s
+JOIN acceptance_reports r ON r.id = s.report_id
+WHERE r.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = $1::uuid)
+  AND s.id > $2::uuid
+ORDER BY s.id
+LIMIT $3
+`
+
+type RgpdClientAcceptanceReservationsParams struct {
+	Subject  uuid.UUID `json:"subject"`
+	After    uuid.UUID `json:"after"`
+	PageSize int32     `json:"page_size"`
+}
+
+type RgpdClientAcceptanceReservationsRow struct {
+	ID   uuid.UUID `json:"id"`
+	Data []byte    `json:"data"`
+}
+
+// Client : les reserves qu'il a emises sur ces PV.
+func (q *Queries) RgpdClientAcceptanceReservations(ctx context.Context, arg RgpdClientAcceptanceReservationsParams) ([]RgpdClientAcceptanceReservationsRow, error) {
+	rows, err := q.db.Query(ctx, rgpdClientAcceptanceReservations, arg.Subject, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RgpdClientAcceptanceReservationsRow{}
+	for rows.Next() {
+		var i RgpdClientAcceptanceReservationsRow
+		if err := rows.Scan(&i.ID, &i.Data); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const rgpdClientAcknowledgements = `-- name: RgpdClientAcknowledgements :many
 SELECT a.id AS id, (to_jsonb(a) || jsonb_build_object('content_sha256', encode(a.content_sha256, 'hex')))::jsonb AS data
 FROM acknowledgements a

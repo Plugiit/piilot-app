@@ -61,6 +61,33 @@ func StartEvidencePurge(ctx context.Context, p EvidencePurger, log *slog.Logger)
 	})
 }
 
+// AcceptanceWorker est ce que la tache de la recette attend des PV.
+type AcceptanceWorker interface {
+	RunAcceptance(ctx context.Context) (reminders, tacit, closures int, err error)
+}
+
+// acceptanceTick : la recette passe tous les quarts d'heure. Une relance ou
+// une recette tacite n'ont pas besoin d'etre plus precises.
+const acceptanceTick = 15 * time.Minute
+
+// StartAcceptanceJob envoie les relances dues des PV de recette, declare
+// reputes acceptes ceux qui en remplissent les conditions, et annonce les PV
+// clos par la levee de leur derniere reserve.
+func StartAcceptanceJob(ctx context.Context, w AcceptanceWorker, log *slog.Logger) {
+	go every(ctx, acceptanceTick, func() {
+		tickCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+		defer cancel()
+		reminders, tacit, closures, err := w.RunAcceptance(tickCtx)
+		if err != nil {
+			log.Warn("recette des PV", "error", err)
+			return
+		}
+		if reminders+tacit+closures > 0 {
+			log.Info("recette des PV", "relances", reminders, "tacites", tacit, "clotures", closures)
+		}
+	})
+}
+
 // AuditPurger est ce que la purge attend du journal d'audit.
 type AuditPurger interface {
 	Purge(ctx context.Context) (int64, error)

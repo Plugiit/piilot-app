@@ -22,6 +22,7 @@ type Deps struct {
 	Tickets       *Tickets
 	Deliverables  *Deliverables
 	Documents     *Documents
+	Acceptance    *Acceptance
 	Services      *Services
 	SidebarApps   *SidebarApps
 	TimeEntries   *TimeEntries
@@ -170,6 +171,9 @@ func registerClientRoutes(r fiber.Router, deps Deps) {
 	r.Get("/documents/:id", deps.Guard.RequirePermission("documents.read"), deps.Documents.PortalGet)
 	r.Get("/document-versions/:id/file", deps.Guard.RequirePermission("documents.read"), deps.Documents.PortalDownload)
 	r.Post("/document-versions/:id/acknowledgements", deps.Guard.RequirePermission("documents.acknowledge"), deps.Documents.Acknowledge)
+	// PV de recette : la page d'un PV emis, et la reponse du client.
+	r.Get("/acceptance-reports/:id", deps.Guard.RequirePermission("documents.read"), deps.Acceptance.PortalGet)
+	r.Post("/acceptance-reports/:id/decision", deps.Guard.RequirePermission("documents.acknowledge"), deps.Acceptance.Decide)
 
 	// Support : les demandes du client. Les notes internes de l'equipe n'en
 	// sortent jamais, la requete les ecarte elle-meme.
@@ -569,7 +573,11 @@ func registerAdminRoutes(r fiber.Router, deps Deps) {
 	projects.Post("/:id/documents", deps.Guard.RequirePermission("documents.write"), deps.Documents.Create)
 	projects.Get("/:id/documents/evidence", deps.Guard.RequirePermission("documents.manage"), deps.Documents.Evidence)
 
+	// Les reglages de la recette sont montes avant « /:id » : places apres,
+	// « settings » serait lu comme un identifiant.
 	documents := r.Group("/documents")
+	documents.Get("/settings", deps.Guard.RequirePermission("documents.manage"), deps.Acceptance.Settings)
+	documents.Put("/settings", deps.Guard.RequirePermission("documents.manage"), deps.Acceptance.UpdateSettings)
 	documents.Get("/:id", deps.Guard.RequirePermission("documents.read"), deps.Documents.Get)
 	documents.Patch("/:id", deps.Guard.RequirePermission("documents.write"), deps.Documents.Update)
 	documents.Delete("/:id", deps.Guard.RequirePermission("documents.write"), deps.Documents.Delete)
@@ -579,6 +587,15 @@ func registerAdminRoutes(r fiber.Router, deps Deps) {
 	versions.Get("/:id/file", deps.Guard.RequirePermission("documents.read"), deps.Documents.Download)
 	versions.Post("/:id/publish", deps.Guard.RequirePermission("documents.write"), deps.Documents.Publish)
 	versions.Delete("/:id", deps.Guard.RequirePermission("documents.write"), deps.Documents.DeleteVersion)
+
+	// PV de recette : le brouillon nait sous le projet, puis se manipule par
+	// son identifiant.
+	projects.Post("/:id/acceptance-reports", deps.Guard.RequirePermission("documents.write"), deps.Acceptance.Create)
+	acceptance := r.Group("/acceptance-reports")
+	acceptance.Get("/:id", deps.Guard.RequirePermission("documents.read"), deps.Acceptance.Get)
+	acceptance.Patch("/:id", deps.Guard.RequirePermission("documents.write"), deps.Acceptance.Update)
+	acceptance.Delete("/:id", deps.Guard.RequirePermission("documents.write"), deps.Acceptance.Delete)
+	acceptance.Post("/:id/issue", deps.Guard.RequirePermission("documents.write"), deps.Acceptance.Issue)
 
 	// Livrables.
 	//

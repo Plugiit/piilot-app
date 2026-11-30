@@ -273,6 +273,8 @@ SELECT
     t.updated_at,
     p.id   AS project_id,
     p.name AS project_name,
+    p.warranty_starts_on,
+    p.warranty_ends_on,
     c.id   AS client_id,
     c.name AS client_name,
     t.assignee_id,
@@ -306,6 +308,8 @@ type GetTicketRow struct {
 	UpdatedAt         time.Time  `json:"updated_at"`
 	ProjectID         uuid.UUID  `json:"project_id"`
 	ProjectName       string     `json:"project_name"`
+	WarrantyStartsOn  *time.Time `json:"warranty_starts_on"`
+	WarrantyEndsOn    *time.Time `json:"warranty_ends_on"`
 	ClientID          *uuid.UUID `json:"client_id"`
 	ClientName        *string    `json:"client_name"`
 	AssigneeID        *uuid.UUID `json:"assignee_id"`
@@ -341,6 +345,8 @@ func (q *Queries) GetTicket(ctx context.Context, id uuid.UUID) (GetTicketRow, er
 		&i.UpdatedAt,
 		&i.ProjectID,
 		&i.ProjectName,
+		&i.WarrantyStartsOn,
+		&i.WarrantyEndsOn,
 		&i.ClientID,
 		&i.ClientName,
 		&i.AssigneeID,
@@ -530,6 +536,8 @@ SELECT
     t.updated_at,
     p.id   AS project_id,
     p.name AS project_name,
+    p.warranty_starts_on,
+    p.warranty_ends_on,
     a.id         AS assignee_id,
     a.firstname  AS assignee_firstname,
     a.lastname   AS assignee_lastname,
@@ -574,6 +582,8 @@ type ListTicketsAssignedToRow struct {
 	UpdatedAt         time.Time  `json:"updated_at"`
 	ProjectID         uuid.UUID  `json:"project_id"`
 	ProjectName       string     `json:"project_name"`
+	WarrantyStartsOn  *time.Time `json:"warranty_starts_on"`
+	WarrantyEndsOn    *time.Time `json:"warranty_ends_on"`
 	AssigneeID        *uuid.UUID `json:"assignee_id"`
 	AssigneeFirstname *string    `json:"assignee_firstname"`
 	AssigneeLastname  *string    `json:"assignee_lastname"`
@@ -623,6 +633,8 @@ func (q *Queries) ListTicketsAssignedTo(ctx context.Context, arg ListTicketsAssi
 			&i.UpdatedAt,
 			&i.ProjectID,
 			&i.ProjectName,
+			&i.WarrantyStartsOn,
+			&i.WarrantyEndsOn,
 			&i.AssigneeID,
 			&i.AssigneeFirstname,
 			&i.AssigneeLastname,
@@ -650,6 +662,8 @@ SELECT
     t.updated_at,
     p.id   AS project_id,
     p.name AS project_name,
+    p.warranty_starts_on,
+    p.warranty_ends_on,
     a.id         AS assignee_id,
     a.firstname  AS assignee_firstname,
     a.lastname   AS assignee_lastname,
@@ -693,6 +707,8 @@ type ListTicketsBoardAssignedToRow struct {
 	UpdatedAt         time.Time  `json:"updated_at"`
 	ProjectID         uuid.UUID  `json:"project_id"`
 	ProjectName       string     `json:"project_name"`
+	WarrantyStartsOn  *time.Time `json:"warranty_starts_on"`
+	WarrantyEndsOn    *time.Time `json:"warranty_ends_on"`
 	AssigneeID        *uuid.UUID `json:"assignee_id"`
 	AssigneeFirstname *string    `json:"assignee_firstname"`
 	AssigneeLastname  *string    `json:"assignee_lastname"`
@@ -736,6 +752,8 @@ func (q *Queries) ListTicketsBoardAssignedTo(ctx context.Context, arg ListTicket
 			&i.UpdatedAt,
 			&i.ProjectID,
 			&i.ProjectName,
+			&i.WarrantyStartsOn,
+			&i.WarrantyEndsOn,
 			&i.AssigneeID,
 			&i.AssigneeFirstname,
 			&i.AssigneeLastname,
@@ -763,6 +781,8 @@ SELECT
     t.updated_at,
     p.id   AS project_id,
     p.name AS project_name,
+    p.warranty_starts_on,
+    p.warranty_ends_on,
     a.id         AS assignee_id,
     a.firstname  AS assignee_firstname,
     a.lastname   AS assignee_lastname,
@@ -804,6 +824,8 @@ type ListTicketsBoardByProjectRow struct {
 	UpdatedAt         time.Time  `json:"updated_at"`
 	ProjectID         uuid.UUID  `json:"project_id"`
 	ProjectName       string     `json:"project_name"`
+	WarrantyStartsOn  *time.Time `json:"warranty_starts_on"`
+	WarrantyEndsOn    *time.Time `json:"warranty_ends_on"`
 	AssigneeID        *uuid.UUID `json:"assignee_id"`
 	AssigneeFirstname *string    `json:"assignee_firstname"`
 	AssigneeLastname  *string    `json:"assignee_lastname"`
@@ -845,6 +867,8 @@ func (q *Queries) ListTicketsBoardByProject(ctx context.Context, arg ListTickets
 			&i.UpdatedAt,
 			&i.ProjectID,
 			&i.ProjectName,
+			&i.WarrantyStartsOn,
+			&i.WarrantyEndsOn,
 			&i.AssigneeID,
 			&i.AssigneeFirstname,
 			&i.AssigneeLastname,
@@ -873,6 +897,8 @@ SELECT
     t.updated_at,
     p.id   AS project_id,
     p.name AS project_name,
+    p.warranty_starts_on,
+    p.warranty_ends_on,
     a.id         AS assignee_id,
     a.firstname  AS assignee_firstname,
     a.lastname   AS assignee_lastname,
@@ -915,6 +941,8 @@ type ListTicketsByProjectRow struct {
 	UpdatedAt         time.Time  `json:"updated_at"`
 	ProjectID         uuid.UUID  `json:"project_id"`
 	ProjectName       string     `json:"project_name"`
+	WarrantyStartsOn  *time.Time `json:"warranty_starts_on"`
+	WarrantyEndsOn    *time.Time `json:"warranty_ends_on"`
 	AssigneeID        *uuid.UUID `json:"assignee_id"`
 	AssigneeFirstname *string    `json:"assignee_firstname"`
 	AssigneeLastname  *string    `json:"assignee_lastname"`
@@ -959,6 +987,8 @@ func (q *Queries) ListTicketsByProject(ctx context.Context, arg ListTicketsByPro
 			&i.UpdatedAt,
 			&i.ProjectID,
 			&i.ProjectName,
+			&i.WarrantyStartsOn,
+			&i.WarrantyEndsOn,
 			&i.AssigneeID,
 			&i.AssigneeFirstname,
 			&i.AssigneeLastname,

@@ -56,6 +56,7 @@ func purgeEvidence(t *testing.T, pool *pgxpool.Pool, projectID uuid.UUID) {
 			`SELECT set_config('piilot.evidence_purge', 'on', true)`,
 			`DELETE FROM acknowledgements WHERE project_id = $1`,
 			`DELETE FROM project_documents WHERE project_id = $1`,
+			`DELETE FROM acceptance_reports WHERE project_id = $1`,
 		} {
 			args := []any{}
 			if sql[0] == 'D' {

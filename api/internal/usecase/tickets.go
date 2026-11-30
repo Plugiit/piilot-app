@@ -16,6 +16,7 @@ import (
 	"github.com/plugiit/piilot-app/api/internal/domain"
 	mailer "github.com/plugiit/piilot-app/api/internal/mail"
 	"github.com/plugiit/piilot-app/api/internal/repository/db"
+	"github.com/plugiit/piilot-app/api/internal/zone"
 )
 
 // Nomenclatures des tickets, closes comme en base.
@@ -69,6 +70,33 @@ type TicketItem struct {
 	Subject   string    `json:"subject"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+	// Une anomalie creee pendant la garantie ouverte par le dernier PV
+	// accepte du projet : sous_garantie ; apres : facturable. Nul sinon.
+	Warranty *string `json:"warranty"`
+}
+
+// Etiquettes de garantie d'une anomalie.
+const (
+	TicketUnderWarranty = "sous_garantie"
+	TicketBillable      = "facturable"
+)
+
+// ticketWarranty classe une anomalie par rapport a la garantie du projet. Un
+// calcul par ligne, sur une jointure deja faite : un ticket reclasse, ou un
+// nouveau PV, change l'etiquette tout seul.
+func ticketWarranty(tracker string, createdAt time.Time, startsOn, endsOn *time.Time) *string {
+	if tracker != "anomalie" || startsOn == nil {
+		return nil
+	}
+	created := createdAt.In(zone.Location()).Format(time.DateOnly)
+	if created < startsOn.Format(time.DateOnly) {
+		return nil
+	}
+	label := TicketUnderWarranty
+	if endsOn != nil && created > endsOn.Format(time.DateOnly) {
+		label = TicketBillable
+	}
+	return &label
 }
 
 // TicketPage est une page du tableau.
@@ -328,6 +356,7 @@ func (s *TicketService) ListAssignedTo(
 			Subject:   row.Subject,
 			CreatedAt: row.CreatedAt,
 			UpdatedAt: row.UpdatedAt,
+			Warranty:  ticketWarranty(row.Tracker, row.CreatedAt, row.WarrantyStartsOn, row.WarrantyEndsOn),
 			Assignee: personOfTicket(
 				row.AssigneeID, row.AssigneeFirstname, row.AssigneeLastname,
 				row.AssigneeAvatarUrl, "",
@@ -389,6 +418,7 @@ func (s *TicketService) BoardAssignedTo(
 			Subject:   row.Subject,
 			CreatedAt: row.CreatedAt,
 			UpdatedAt: row.UpdatedAt,
+			Warranty:  ticketWarranty(row.Tracker, row.CreatedAt, row.WarrantyStartsOn, row.WarrantyEndsOn),
 			Assignee: personOfTicket(
 				row.AssigneeID, row.AssigneeFirstname, row.AssigneeLastname,
 				row.AssigneeAvatarUrl, "",
@@ -458,6 +488,7 @@ func (s *TicketService) ListByProject(
 			Subject:   row.Subject,
 			CreatedAt: row.CreatedAt,
 			UpdatedAt: row.UpdatedAt,
+			Warranty:  ticketWarranty(row.Tracker, row.CreatedAt, row.WarrantyStartsOn, row.WarrantyEndsOn),
 			Assignee: personOfTicket(
 				row.AssigneeID, row.AssigneeFirstname, row.AssigneeLastname,
 				row.AssigneeAvatarUrl, "",
@@ -506,6 +537,7 @@ func (s *TicketService) BoardByProject(
 			Subject:   row.Subject,
 			CreatedAt: row.CreatedAt,
 			UpdatedAt: row.UpdatedAt,
+			Warranty:  ticketWarranty(row.Tracker, row.CreatedAt, row.WarrantyStartsOn, row.WarrantyEndsOn),
 			Assignee: personOfTicket(
 				row.AssigneeID, row.AssigneeFirstname, row.AssigneeLastname,
 				row.AssigneeAvatarUrl, "",
@@ -576,52 +608,9 @@ func (s *TicketService) Create(ctx context.Context, in CreateTicketInput) (Ticke
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	q := s.q.WithTx(tx)
-
-	row, err := q.CreateTicket(ctx, db.CreateTicketParams{
-		ProjectID:      in.ProjectID,
-		Subject:        subject,
-		Description:    strings.TrimSpace(in.Description),
-		Tracker:        in.Tracker,
-		Status:         "backlog",
-		Priority:       in.Priority,
-		AssigneeID:     in.AssigneeID,
-		CreatedBy:      in.CreatedBy,
-		ClientVisible:  in.FromPortal,
-		RequesterEmail: nullableText(in.RequesterEmail),
-		RequesterName:  strings.TrimSpace(in.RequesterName),
-	})
-	if err != nil {
-		return TicketItem{}, fmt.Errorf("creation du ticket : %w", err)
-	}
-
-	err = s.notifyTicket(ctx, q, ticketNotice{
-		TicketID:    row.ID,
-		ProjectID:   row.ProjectID,
-		Actor:       in.CreatedBy,
-		Payload:     ticketPayload(row.Numero, row.Subject, row.ProjectName),
-		NewAssignee: in.AssigneeID,
-		Kind:        NotifyTicketCreated,
-	})
+	row, err := s.createIn(ctx, s.q.WithTx(tx), in, subject)
 	if err != nil {
 		return TicketItem{}, err
-	}
-
-	if err := recordProjectEvent(ctx, q, row.ProjectID, InteractionTicketOpened, in.CreatedBy, map[string]any{
-		"numero": row.Numero, "title": row.Subject,
-	}); err != nil {
-		return TicketItem{}, err
-	}
-
-	if in.FromPortal {
-		if err := s.mailTeam(ctx, q, row.ID, true, in.AuthorName, strings.TrimSpace(in.Description)); err != nil {
-			return TicketItem{}, err
-		}
-	}
-	if in.ViaEmail {
-		if err := s.mailReceived(ctx, q, row.ID, in.OriginalMessageID); err != nil {
-			return TicketItem{}, err
-		}
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -639,6 +628,59 @@ func (s *TicketService) Create(ctx context.Context, in CreateTicketInput) (Ticke
 		CreatedAt: row.CreatedAt,
 		UpdatedAt: row.UpdatedAt,
 	}, nil
+}
+
+// createIn ecrit le ticket, ses notifications, l'evenement du projet et ses
+// e-mails dans la transaction de l'appelant : la decision d'un PV cree ses
+// tickets dans la sienne. L'entree est deja validee.
+func (s *TicketService) createIn(ctx context.Context, q *db.Queries, in CreateTicketInput, subject string) (db.CreateTicketRow, error) {
+	row, err := q.CreateTicket(ctx, db.CreateTicketParams{
+		ProjectID:      in.ProjectID,
+		Subject:        subject,
+		Description:    strings.TrimSpace(in.Description),
+		Tracker:        in.Tracker,
+		Status:         "backlog",
+		Priority:       in.Priority,
+		AssigneeID:     in.AssigneeID,
+		CreatedBy:      in.CreatedBy,
+		ClientVisible:  in.FromPortal,
+		RequesterEmail: nullableText(in.RequesterEmail),
+		RequesterName:  strings.TrimSpace(in.RequesterName),
+	})
+	if err != nil {
+		return db.CreateTicketRow{}, fmt.Errorf("creation du ticket : %w", err)
+	}
+
+	err = s.notifyTicket(ctx, q, ticketNotice{
+		TicketID:    row.ID,
+		ProjectID:   row.ProjectID,
+		Actor:       in.CreatedBy,
+		Payload:     ticketPayload(row.Numero, row.Subject, row.ProjectName),
+		NewAssignee: in.AssigneeID,
+		Kind:        NotifyTicketCreated,
+	})
+	if err != nil {
+		return db.CreateTicketRow{}, err
+	}
+
+	if err := recordProjectEvent(ctx, q, row.ProjectID, InteractionTicketOpened, in.CreatedBy, map[string]any{
+		"numero": row.Numero, "title": row.Subject,
+	}); err != nil {
+		return db.CreateTicketRow{}, err
+	}
+
+	if in.FromPortal {
+		if err := s.mailTeam(ctx, q, row.ID, true, in.AuthorName, strings.TrimSpace(in.Description)); err != nil {
+			return db.CreateTicketRow{}, err
+		}
+	}
+	if in.ViaEmail {
+		if err := s.mailReceived(ctx, q, row.ID, in.OriginalMessageID); err != nil {
+			return db.CreateTicketRow{}, err
+		}
+	}
+
+	return row, nil
 }
 
 // TicketPerson nomme qui a parle ou agi. Nul quand le compte a quitte l'agence :
@@ -755,6 +797,7 @@ func (s *TicketService) Get(ctx context.Context, id uuid.UUID) (TicketDetail, er
 			Subject:   row.Subject,
 			CreatedAt: row.CreatedAt,
 			UpdatedAt: row.UpdatedAt,
+			Warranty:  ticketWarranty(row.Tracker, row.CreatedAt, row.WarrantyStartsOn, row.WarrantyEndsOn),
 		},
 		Description: row.Description,
 	}

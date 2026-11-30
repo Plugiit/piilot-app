@@ -11,22 +11,79 @@ import (
 	uuid "github.com/google/uuid"
 )
 
-type Acknowledgement struct {
+type AcceptanceReport struct {
 	ID                uuid.UUID  `json:"id"`
-	At                time.Time  `json:"at"`
 	ProjectID         uuid.UUID  `json:"project_id"`
-	DocumentVersionID *uuid.UUID `json:"document_version_id"`
-	Decision          string     `json:"decision"`
+	Numero            *int32     `json:"numero"`
+	Title             string     `json:"title"`
+	Notes             string     `json:"notes"`
+	ReminderDays      []int32    `json:"reminder_days"`
+	TacitAfterDays    int32      `json:"tacit_after_days"`
+	WarrantyMonths    int32      `json:"warranty_months"`
+	Content           []byte     `json:"content"`
 	ContentSha256     []byte     `json:"content_sha256"`
-	Statement         string     `json:"statement"`
-	Input             []byte     `json:"input"`
-	UserID            *uuid.UUID `json:"user_id"`
-	ActorEmail        string     `json:"actor_email"`
-	ActorName         string     `json:"actor_name"`
-	ClientID          *uuid.UUID `json:"client_id"`
-	ClientName        string     `json:"client_name"`
-	Ip                string     `json:"ip"`
-	UserAgent         string     `json:"user_agent"`
+	IssuedAt          *time.Time `json:"issued_at"`
+	IssuedBy          *uuid.UUID `json:"issued_by"`
+	TacitDueAt        *time.Time `json:"tacit_due_at"`
+	RemindersSent     int32      `json:"reminders_sent"`
+	LastRemindedAt    *time.Time `json:"last_reminded_at"`
+	Outcome           *string    `json:"outcome"`
+	DecidedAt         *time.Time `json:"decided_at"`
+	WarrantyEndsOn    *time.Time `json:"warranty_ends_on"`
+	ReservationsOpen  int32      `json:"reservations_open"`
+	ClosedAt          *time.Time `json:"closed_at"`
+	ClosureNotifiedAt *time.Time `json:"closure_notified_at"`
+	ReplacesID        *uuid.UUID `json:"replaces_id"`
+	CreatedBy         *uuid.UUID `json:"created_by"`
+	CreatedAt         time.Time  `json:"created_at"`
+	UpdatedAt         time.Time  `json:"updated_at"`
+	DeletedAt         *time.Time `json:"deleted_at"`
+}
+
+type AcceptanceReportItem struct {
+	ReportID             uuid.UUID `json:"report_id"`
+	DeliverableID        uuid.UUID `json:"deliverable_id"`
+	DeliverableVersionID uuid.UUID `json:"deliverable_version_id"`
+	Position             int32     `json:"position"`
+}
+
+type AcceptanceReportReminder struct {
+	ID             uuid.UUID `json:"id"`
+	ReportID       uuid.UUID `json:"report_id"`
+	Rank           int32     `json:"rank"`
+	SentAt         time.Time `json:"sent_at"`
+	Recipients     []string  `json:"recipients"`
+	RecipientCount int32     `json:"recipient_count"`
+}
+
+type AcceptanceReservation struct {
+	ID            uuid.UUID  `json:"id"`
+	ReportID      uuid.UUID  `json:"report_id"`
+	DeliverableID *uuid.UUID `json:"deliverable_id"`
+	Description   string     `json:"description"`
+	TicketID      *uuid.UUID `json:"ticket_id"`
+	LiftedAt      *time.Time `json:"lifted_at"`
+	LiftedHow     *string    `json:"lifted_how"`
+	CreatedAt     time.Time  `json:"created_at"`
+}
+
+type Acknowledgement struct {
+	ID                 uuid.UUID  `json:"id"`
+	At                 time.Time  `json:"at"`
+	ProjectID          uuid.UUID  `json:"project_id"`
+	DocumentVersionID  *uuid.UUID `json:"document_version_id"`
+	Decision           string     `json:"decision"`
+	ContentSha256      []byte     `json:"content_sha256"`
+	Statement          string     `json:"statement"`
+	Input              []byte     `json:"input"`
+	UserID             *uuid.UUID `json:"user_id"`
+	ActorEmail         string     `json:"actor_email"`
+	ActorName          string     `json:"actor_name"`
+	ClientID           *uuid.UUID `json:"client_id"`
+	ClientName         string     `json:"client_name"`
+	Ip                 string     `json:"ip"`
+	UserAgent          string     `json:"user_agent"`
+	AcceptanceReportID *uuid.UUID `json:"acceptance_report_id"`
 }
 
 type AnalyticsActive struct {
@@ -350,6 +407,14 @@ type DiscordLinkCode struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+type DocumentSetting struct {
+	ID             int32     `json:"id"`
+	ReminderDays   []int32   `json:"reminder_days"`
+	TacitAfterDays int32     `json:"tacit_after_days"`
+	WarrantyMonths int32     `json:"warranty_months"`
+	UpdatedAt      time.Time `json:"updated_at"`
+}
+
 type EmailOutbox struct {
 	ID            uuid.UUID  `json:"id"`
 	Kind          string     `json:"kind"`
@@ -612,6 +677,8 @@ type Project struct {
 	LogoKey              *string    `json:"logo_key"`
 	RepoUrl              string     `json:"repo_url"`
 	ClientActionsPending int32      `json:"client_actions_pending"`
+	WarrantyStartsOn     *time.Time `json:"warranty_starts_on"`
+	WarrantyEndsOn       *time.Time `json:"warranty_ends_on"`
 }
 
 type ProjectAnalyticsWebsite struct {
