@@ -11,6 +11,64 @@ de release GitHub. Voir « Publier une version » dans le README.
 
 <!-- releases -->
 
+## [1.7.0] — Qualité, documents et santé du site
+
+Chaque projet client a désormais son cadre écrit, du devis au PV de recette, et Piilot refuse de faire avancer un projet sans ses pièces. Le client accepte ces pièces depuis le portail, sans prestataire de signature : un accusé horodaté, depuis son compte, sur une version figée par son empreinte. Il voit aussi la santé de ses sites. Enfin, les parcours clés sont joués de bout en bout à chaque pull request : la CI échoue si l'un d'eux casse.
+
+### Points forts
+
+- **Documents de projet** : devis, cahier des charges, contrat, DPA, cession de droits, compte rendu, maquette… déposés en PDF, figés par leur empreinte SHA-256 à la publication, lus ou acceptés par le client sur le portail, avec un reçu par e-mail.
+- **PV de recette** : rédigé dans Piilot et tranché par le client (sans réserves, avec réserves, refus). Chaque réserve devient un ticket, le PV se clôt à la levée de la dernière, et un PV sans réponse après relances est réputé accepté. Sa date ouvre la garantie.
+- **Avenant** : ouvert depuis un ticket « évolution », chiffré, accepté par le client sur le portail, puis reporté sur le projet en un clic.
+- **Étapes bloquées** : un projet client ne passe plus en production sans devis ni cahier des charges acceptés (plus le DPA s'il traite des données personnelles), ni en livré sans PV de recette clos. L'admin peut passer outre, avec un motif inscrit au journal.
+- **Santé du site sur le portail** : pastille, certificat, incidents du mois, et alerte à l'équipe à l'ouverture d'un incident.
+- **Tests de bout en bout** en CI, sur l'image de production.
+
+### Nouveautés
+
+#### Équipe et administration
+
+- **Onglet Documents** de la fiche projet : dépôt d'un PDF en brouillon, publication qui fige la version et prévient le client, panneau des versions et de ce que le client en a dit, vérification d'un fichier par son empreinte dans le navigateur. L'admin exporte le dossier de preuve du projet en zip, chaque empreinte revérifiée à l'export.
+- **Procès-verbaux de recette** dans le même onglet : brouillon avec les livrables recettés, émission confirmée, suivi des relances et des réserves. Les délais de relance, de recette tacite et la durée de garantie se règlent dans *Paramètres › Recette des projets*.
+- **Garantie** : les anomalies portent l'étiquette « sous garantie » ou « facturable », dans les listes, le kanban et la fiche ticket.
+- **Avenant** : « Rédiger un avenant » sur un ticket « évolution » ; périmètre, montant, heures et délai, émission au client, puis report du montant et des heures sur le projet une fois accepté.
+- **Étapes du projet** : chaque changement d'étape (en-tête, liste, paramètres, création) affiche « Il manque des pièces » avec la liste des manques ; l'admin peut déroger avec un motif d'au moins 10 caractères. Les paramètres du projet demandent s'il traite des données personnelles. L'onglet Documents montre ce qui manque pour la production et la livraison, et les dérogations passées.
+- **Alerte d'incident** : cloche et e-mail aux comptes qui gèrent les rapports, dans les 15 secondes. Un site qui retombe dans l'heure ne prévient pas une seconde fois ; la préproduction, les projets internes et les sites sans projet ne préviennent jamais.
+
+#### Client
+
+- **Documents, PV et avenants** sur la fiche projet et dans les actions requises de l'accueil, chacun avec sa page : lecture ou acceptation d'un document, réponse à un PV avec saisie des réserves, acceptation ou refus d'un avenant. Un reçu part par e-mail à chaque acceptation.
+- **Santé du site** : une pastille dans le bandeau du projet (« Tout va bien », « Certificat à renouveler », « N incidents ce mois-ci », « Hors ligne ») et une page *Santé du site* avec la disponibilité sur 30 jours, le certificat et son échéance, et les incidents du mois.
+
+### Comportements à connaître
+
+- Le contrôle des étapes porte aussi sur la **création** : un projet client ne naît plus directement en production sans ses pièces ni une dérogation. Les projets déjà en cours ne sont contrôlés qu'à leur prochain changement d'étape. L'import CSV passe par une dérogation automatique, tracée.
+- Sans envoi d'e-mails configuré, aucune relance de PV n'est inscrite et **la recette tacite ne court pas** ; l'écran du PV le dit.
+- Un avenant n'a **ni relance ni acceptation tacite** : il engage une dépense. Un montant à zéro est admis, pour un avenant qui ne fait qu'allonger le délai.
+- Accepter un PV ne valide pas les livrables qu'il recette : ils suivent leur propre circuit.
+- La raison d'un incident est montrée au client telle qu'Uptime Kuma la donne, comme dans le rapport mensuel.
+- Kuma ne donnant que des jours restants, l'échéance du certificat est juste à un jour près.
+
+### Technique
+
+- **Preuve** : versions publiées, PV émis, avenants émis et accusés ne se modifient ni ne s'effacent, garde en base comprise ; seuls l'effacement RGPD et la purge, déclarés, y dérogent. L'accusé porte l'empreinte et la phrase affichées au client : un écart est refusé (409).
+- **Étapes** : la règle tient en base, par un déclencheur sur la création, le statut et le passage d'interne à client. Aucun chemin d'écriture du statut ne peut l'oublier.
+- **D1** : devis, contrat, cession et montants des avenants restent hors de vue du rôle `team` (permission `budgets.read`).
+- **RGPD** : documents, PV, avenants émis et dérogations dans l'export du client. L'effacement d'un client qui a accepté une pièce est refusé pendant la durée de conservation (409 `EVIDENCE_RETAINED`), sauf motif écrit ; au-delà, une purge quotidienne efface l'identité des accusés.
+- **Tests de bout en bout** : Playwright, 16 tests contre l'image de production sur une pile jetable (`make e2e`), et un job `e2e` en CI, sans nouvelle tentative. Les traces partent en artefact quand un parcours casse.
+
+### À savoir pour le déploiement
+
+- Migrations appliquées au démarrage :
+  - 000064 : alerte et incidents du mois de la santé du site.
+  - 000065 : documents de projet, versions, accusés, et les permissions `documents.read` et `documents.write` (admin et équipe), `documents.acknowledge` (client) et `documents.manage` (admin).
+  - 000066 : PV de recette, réserves, relances, réglages de la recette et garantie des projets.
+  - 000067 : étapes bloquées, question des données personnelles et dérogations.
+  - 000068 : avenants.
+- Nouvelle variable d'environnement, facultative : `EVIDENCE_RETENTION`, durée de conservation des preuves (`52560h`, soit 6 ans, par défaut).
+- L'adresse IP enregistrée avec un accusé n'est fiable que si le proxy de production réécrit `X-Forwarded-For`.
+- Préalable côté agence, hors code : les conditions générales doivent porter la convention de preuve (l'acceptation depuis le portail vaut signature), la clause de recette tacite et les conditions de la cession de droits. Sans elles, Piilot garde la trace mais ne protège pas.
+
 ## [1.6.1] — Correctifs · 2026-11-30
 
 Cette version corrige la publication des images. Une release rejouée ne peut plus faire reculer `latest`, et une instance qui tire par erreur une image plus ancienne que sa base s'arrête avec un message clair au lieu de redémarrer sans explication.
