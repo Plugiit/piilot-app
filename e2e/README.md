@@ -17,7 +17,7 @@ cassé la fait échouer.
 | RGPD : export téléchargé, effacement planifié puis annulé | `tests/rgpd.spec.ts` |
 | Devis déposé et publié par l'agence, accepté par le client sur le portail | `tests/document.spec.ts` |
 | PV de recette émis, accepté avec une réserve, clos quand le ticket de la réserve est terminé | `tests/recette.spec.ts` |
-| PV de recette émis, accepté avec une réserve, clos quand le ticket de la réserve est terminé | `tests/recette.spec.ts` |
+| Avenant rédigé depuis un ticket d'évolution, chiffré, accepté par le client, reporté sur le projet | `tests/avenant.spec.ts` |
 
 ## Lancer
 
