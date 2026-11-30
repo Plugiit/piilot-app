@@ -51,9 +51,13 @@ export const DEFAULT_EXPECTS: Record<DocumentKind, DocumentExpects> = {
  */
 export const COMMERCIAL_KINDS: ReadonlySet<DocumentKind> = new Set(['devis', 'contrat', 'cession_droits'])
 
+/**
+ * Ce que le document demande, independamment de son etat : « a accepter »
+ * se lisait mal a cote d'un document deja accepte.
+ */
 export const EXPECTS_LABEL: Record<DocumentExpects, string> = {
-  acceptation: 'À accepter',
-  lecture: 'À lire',
+  acceptation: 'Engage le client',
+  lecture: 'Pour information',
 }
 
 /**

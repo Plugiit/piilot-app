@@ -17,7 +17,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useCreateDocument } from '@/features/documents/api'
-import { COMMERCIAL_KINDS, DEFAULT_EXPECTS, DOCUMENT_KIND, DOCUMENT_KIND_ORDER, EXPECTS_LABEL } from '@/features/documents/format'
+import { COMMERCIAL_KINDS, DEFAULT_EXPECTS, DOCUMENT_KIND, DOCUMENT_KIND_ORDER } from '@/features/documents/format'
 import { HttpError } from '@/lib/api'
 import type { DocumentExpects, DocumentKind } from '@/types/api'
 
@@ -151,7 +151,11 @@ export function NewDocumentDialog({ projectId, commercial }: { projectId: string
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-muted-foreground text-[12px]">{EXPECTS_LABEL[expects]} une fois publié.</p>
+              <p className="text-muted-foreground text-[12px]">
+                {expects === 'acceptation'
+                  ? 'Une fois publié, le client l’accepte depuis son espace.'
+                  : 'Une fois publié, le client en accuse la lecture.'}
+              </p>
             </div>
           </div>
 

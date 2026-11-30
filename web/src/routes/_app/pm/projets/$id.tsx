@@ -692,7 +692,11 @@ function ProjectLayout() {
         </div>
 
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#e8e8e9] px-4">
-          <TabBar tabs={TABS} params={{ id: project.id }} layoutId="project-tab" keepSearch />
+          {/* Cinq onglets et une action : la barre se resserre sous 1536px,
+              et defile plutot que de pousser l'action hors de l'ecran. */}
+          <div className="min-w-0 overflow-x-auto [scrollbar-width:none]">
+            <TabBar tabs={TABS} params={{ id: project.id }} layoutId="project-tab" keepSearch compact />
+          </div>
 
           {/* L'action suit l'onglet : on depose un ticket depuis les tickets,
               on cree une tache depuis les taches. Les deux boutons cote a cote

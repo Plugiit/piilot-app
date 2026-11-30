@@ -269,7 +269,7 @@ function VersionCard({ version, restricted }: { version: DocumentVersionEntry; r
               {ack.ip !== '' && <span className="text-muted-foreground text-[12px]">Depuis {ack.ip}</span>}
               <details className="text-muted-foreground text-[12px]">
                 <summary className="cursor-pointer">Phrase validée</summary>
-                <p className="mt-1">{ack.statement}</p>
+                <p className="mt-1 [overflow-wrap:anywhere]">{ack.statement}</p>
               </details>
             </li>
           ))}

@@ -148,14 +148,14 @@ function Gesture({ doc }: { doc: PortalDocumentDetail }) {
       },
       {
         onSuccess: () =>
-          toast.success(decision === 'accepte' ? 'Votre acceptation est enregistrée : un reçu vous est envoyé par e-mail' : 'Lecture enregistrée'),
+          toast.success(decision === 'accepte' ? 'Votre acceptation est enregistrée' : 'Lecture enregistrée'),
         onError: (error) => toast.error(error instanceof HttpError ? error.message : 'Enregistrement impossible'),
       },
     )
   }
 
   if (accept && doc.accepted_by_me) {
-    return <Done text="Vous avez accepté cette version. Le reçu, avec l’empreinte du fichier, vous a été envoyé par e-mail." />
+    return <Done text="Vous avez accepté cette version. Votre acceptation est enregistrée avec l’empreinte du fichier." />
   }
   if (!accept && doc.read_by_me) {
     return <Done text="Vous avez indiqué avoir lu ce document." />
@@ -164,7 +164,7 @@ function Gesture({ doc }: { doc: PortalDocumentDetail }) {
   if (!accept) {
     return (
       <section aria-label="Votre réponse" className="flex flex-col gap-3 rounded-[14px] border p-4">
-        <p className="text-[14px]">{doc.statements.lu}</p>
+        <p className="text-[14px] [overflow-wrap:anywhere]">{doc.statements.lu}</p>
         <Button size="lg" className="self-start" disabled={acknowledge.isPending} onClick={() => send('lu')}>
           {acknowledge.isPending ? 'Enregistrement…' : 'J’ai lu ce document'}
         </Button>
@@ -183,7 +183,7 @@ function Gesture({ doc }: { doc: PortalDocumentDetail }) {
           onChange={(event) => setChecked(event.target.checked)}
           className="accent-brand mt-1 size-4 shrink-0"
         />
-        <label htmlFor={checkId} className="text-[14px] leading-[1.6]">
+        <label htmlFor={checkId} className="min-w-0 text-[14px] leading-[1.6] [overflow-wrap:anywhere]">
           {doc.statements.accepte}
         </label>
       </div>
