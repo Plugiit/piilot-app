@@ -235,8 +235,8 @@ func (q *Queries) InsertAcceptanceReportItem(ctx context.Context, arg InsertAcce
 }
 
 const insertAcceptanceReservation = `-- name: InsertAcceptanceReservation :one
-INSERT INTO acceptance_reservations (report_id, deliverable_id, description, ticket_id)
-VALUES ($1, $2, $3, $4)
+INSERT INTO acceptance_reservations (report_id, deliverable_id, description, ticket_id, created_at)
+VALUES ($1, $2, $3, $4, clock_timestamp())
 RETURNING id
 `
 
@@ -247,6 +247,8 @@ type InsertAcceptanceReservationParams struct {
 	TicketID      *uuid.UUID `json:"ticket_id"`
 }
 
+// L'heure de l'horloge, pas celle de la transaction : les reserves d'une
+// meme reponse gardent l'ordre dans lequel le client les a ecrites.
 func (q *Queries) InsertAcceptanceReservation(ctx context.Context, arg InsertAcceptanceReservationParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, insertAcceptanceReservation,
 		arg.ReportID,

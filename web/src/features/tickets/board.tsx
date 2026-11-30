@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 
+import { WARRANTY_LABEL } from '@/features/acceptance/format'
 import { StatusPill } from '@/features/projects/ui'
 import { TICKET_PRIORITY, TICKET_TRACKER, formatDateTime } from '@/features/tickets/format'
 import type { Ticket } from '@/types/api'
@@ -41,7 +42,17 @@ function TicketCard({ ticket }: { ticket: Ticket }) {
       </Link>
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <StatusPill label={tracker.label} color={tracker.pill.text} pill={tracker.pill} />
+        <span className="flex flex-wrap items-center gap-1">
+          <StatusPill label={tracker.label} color={tracker.pill.text} pill={tracker.pill} />
+          {/* Anomalie ouverte pendant la garantie du dernier PV accepte, ou apres. */}
+          {ticket.warranty !== null && (
+            <StatusPill
+              label={WARRANTY_LABEL[ticket.warranty].label}
+              color={WARRANTY_LABEL[ticket.warranty].color}
+              pill={WARRANTY_LABEL[ticket.warranty].pill}
+            />
+          )}
+        </span>
 
         {/* Le projet ne figure pas sur les cartes de la vue « par projet » : la
             colonne le dit deja, et le repeter sur chaque carte prendrait la

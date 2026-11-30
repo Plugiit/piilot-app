@@ -220,8 +220,10 @@ ON CONFLICT (acceptance_report_id) WHERE acceptance_report_id IS NOT NULL DO NOT
 RETURNING id, at;
 
 -- name: InsertAcceptanceReservation :one
-INSERT INTO acceptance_reservations (report_id, deliverable_id, description, ticket_id)
-VALUES (sqlc.arg('report_id'), sqlc.narg('deliverable_id'), sqlc.arg('description'), sqlc.narg('ticket_id'))
+-- L'heure de l'horloge, pas celle de la transaction : les reserves d'une
+-- meme reponse gardent l'ordre dans lequel le client les a ecrites.
+INSERT INTO acceptance_reservations (report_id, deliverable_id, description, ticket_id, created_at)
+VALUES (sqlc.arg('report_id'), sqlc.narg('deliverable_id'), sqlc.arg('description'), sqlc.narg('ticket_id'), clock_timestamp())
 RETURNING id;
 
 -- Portail.

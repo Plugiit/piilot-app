@@ -217,6 +217,10 @@ func TestUnPVAvecReservesOuvreSesTicketsEtSeClotALaLeveeDeLaDerniere(t *testing.
 		t.Fatalf("seconde reponse : %v", err)
 	}
 
+	// Dans l'ordre ou le client les a ecrites.
+	if decided.Reservations[0].Description != "Le logo du pied de page est flou" {
+		t.Fatalf("ordre des reserves : %q en premier", decided.Reservations[0].Description)
+	}
 	first, second := *decided.Reservations[0].Ticket, *decided.Reservations[1].Ticket
 
 	// Une anomalie ouverte pendant la garantie est sous garantie.
@@ -428,6 +432,11 @@ func TestPasDeRecetteTaciteSansDestinataireNiEnvoi(t *testing.T) {
 		report := issuedReport(t, svc, a.projectID, admin)
 		if len(report.Reminders) != 0 || report.TacitBlocked != usecase.TacitBlockedMail {
 			t.Fatalf("sans envoi : envois %d, blocage %q", len(report.Reminders), report.TacitBlocked)
+		}
+		// Le portail n'annonce pas une recette tacite qui ne viendra pas.
+		page, err := svc.PortalGet(ctx, a.userID, report.ID)
+		if err != nil || page.TacitAt != nil || page.Statements == nil {
+			t.Fatalf("page du portail sans envoi : echeance %v, %v", page.TacitAt, err)
 		}
 		clk.at = t0.Add(60 * day)
 		if got, err := svc.Tick(ctx); err != nil || got.Reminders != 0 || got.Tacit != 0 {

@@ -1144,8 +1144,12 @@ func (s *AcceptanceService) PortalGet(ctx context.Context, userID, id uuid.UUID)
 	}
 
 	if r.Outcome == nil {
-		_, tacit := acceptanceSchedule(r)
-		out.TacitAt = &tacit
+		// Sans envoi d'e-mails, aucune relance ne part et la recette tacite
+		// ne court pas : le portail n'annonce pas une date qui ne viendra pas.
+		if s.mailEnabled {
+			_, tacit := acceptanceSchedule(r)
+			out.TacitAt = &tacit
+		}
 		out.Statements = &PortalAcceptanceStatements{
 			Without: acceptanceStatement(AcceptanceWithout, *r.Numero, r.Title, *r.IssuedAt, fingerprint, row.ClientName),
 			With:    acceptanceStatement(AcceptanceWith, *r.Numero, r.Title, *r.IssuedAt, fingerprint, row.ClientName),

@@ -630,6 +630,8 @@ type Querier interface {
 	// Un envoi au client : le rang 0 a l'emission, puis une ligne par relance.
 	InsertAcceptanceReminder(ctx context.Context, arg InsertAcceptanceReminderParams) error
 	InsertAcceptanceReportItem(ctx context.Context, arg InsertAcceptanceReportItemParams) error
+	// L'heure de l'horloge, pas celle de la transaction : les reserves d'une
+	// meme reponse gardent l'ordre dans lequel le client les a ecrites.
 	InsertAcceptanceReservation(ctx context.Context, arg InsertAcceptanceReservationParams) (uuid.UUID, error)
 	// Rien quand l'accuse existe deja : un second clic rend le premier.
 	InsertAcknowledgement(ctx context.Context, arg InsertAcknowledgementParams) (InsertAcknowledgementRow, error)
