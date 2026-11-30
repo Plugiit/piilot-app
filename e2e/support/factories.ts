@@ -42,11 +42,20 @@ export async function createClient(api: Api): Promise<ClientFixture> {
 
 export type ProjectFixture = { id: string; name: string }
 
-/** Projet en production : un projet en cours, celui que voient le portail et l'e-mail entrant. */
+/**
+ * Projet en production : un projet en cours, celui que voient le portail et
+ * l'e-mail entrant. Il y entre sans devis ni cahier des charges acceptes, par
+ * une derogation motivee, comme un projet historique.
+ */
 export async function createProject(api: Api, clientId: string): Promise<ProjectFixture> {
   const project = await ok(
     api.POST('/api/v1/admin/projects', {
-      body: { name: `Projet ${uid()}`, client_id: clientId, status: 'production' },
+      body: {
+        name: `Projet ${uid()}`,
+        client_id: clientId,
+        status: 'production',
+        stage_override_reason: 'Fixture e2e : projet en cours, pièces hors Piilot',
+      },
     }),
     'création du projet',
   )

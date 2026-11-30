@@ -9,7 +9,7 @@ cassé la fait échouer.
 | Parcours | Fichier |
 |---|---|
 | Connexion admin et client, mot de passe faux, déconnexion | `tests/connexion.spec.ts` |
-| Création d'un projet et de son client, changement de statut | `tests/projet.spec.ts` |
+| Création d'un projet et de son client ; passage en livré bloqué sans PV, puis dérogation motivée | `tests/projet.spec.ts` |
 | Demande du client sur le portail, réponse de l'équipe | `tests/ticket.spec.ts` |
 | Livrable validé, livrable renvoyé avec des retours | `tests/livrable.spec.ts` |
 | E-mail entrant d'un contact connu, expéditeur inconnu à trier | `tests/email-entrant.spec.ts` |
