@@ -11,6 +11,24 @@ de release GitHub. Voir « Publier une version » dans le README.
 
 <!-- releases -->
 
+## [1.6.1] — Correctifs
+
+Cette version corrige la publication des images. Une release rejouée ne peut plus faire reculer `latest`, et une instance qui tire par erreur une image plus ancienne que sa base s'arrête avec un message clair au lieu de redémarrer sans explication.
+
+### Corrections
+
+- **Image `latest`** : le tag `latest`, le tag `X.Y` et le label « Latest » de la release GitHub ne sont plus posés que pour la plus haute version stable. Le 16 novembre, la republication simultanée des tags v1.5.0 et v1.6.0 avait fait pointer `latest` sur la 1.5.0. Il a été remis sur la 1.6.0 le 30 novembre.
+- **Démarrage sur une base plus récente que l'image** : l'API refuse de démarrer et indique la version de la base, la dernière version que l'image connaît, et qu'il faut vérifier `PIILOT_TAG` ou le tag `latest`. Avant, l'erreur brute du migrateur ne disait rien de la cause. Le schéma n'est pas touché.
+- **Release rejouée** : une release GitHub déjà publiée est mise à jour au lieu de faire échouer la publication.
+
+### Si votre instance redémarre en boucle
+
+Une instance qui suit `latest` et qui a été redéployée entre le 16 et le 30 novembre a pu tirer la 1.5.0 alors que sa base était déjà en 1.6.0 : le service `server` redémarre en boucle et l'application reste injoignable. Redéployer suffit, `latest` pointe de nouveau sur la dernière version. Aucune donnée n'est touchée : la 1.5.0 s'arrête avant d'écrire en base.
+
+### Documentation
+
+- **Feuille de route** : la 1.7 réunit la qualité (tests de bout en bout en CI), les documents de projet (devis, cahier des charges, PV de recette, avenant) et la santé du site sur le portail. La démo n'est plus prévue.
+
 ## [1.6.0] — Sources du rapport · 2026-11-16
 
 Cette version permet aux rapports de maintenance de s'appuyer sur ce qui a réellement été mis en ligne et fusionné. Depuis l'espace Admin, on connecte Piilot à une instance Coolify et on lie chaque projet à ses applications. Les pull requests fusionnées sur GitHub sont rattrapées quand le webhook en a manqué. Le rapport indique au client d'où viennent les mises en ligne, et un brouillon est retenu tant que ses sources ne sont pas à jour.
