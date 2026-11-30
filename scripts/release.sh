@@ -76,6 +76,8 @@ fi
 if [ "$skip_checks" = 0 ]; then
   [ -d web/node_modules ] \
     || die "dépendances du front absentes : lancer « cd web && npm ci », ou passer --skip-checks (la CI revérifie tout)"
+  [ -d e2e/node_modules ] \
+    || die "dépendances des parcours absentes : lancer « cd e2e && npm ci », ou passer --skip-checks (la CI revérifie tout)"
   make check
 fi
 

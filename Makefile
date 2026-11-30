@@ -32,6 +32,31 @@ check: ## Verification complete des deux cotes
 	scripts/roadmap.sh --check
 	$(MAKE) -C api check
 	cd web && npm run check
+	cd e2e && npm run check
+
+# Parcours de bout en bout, contre l'image de production (docker-compose.e2e.yml).
+# Valeurs de test, reprises dans e2e/support/env.ts : changer l'une, c'est
+# changer l'autre.
+E2E_COMPOSE        := docker compose -f docker-compose.e2e.yml
+E2E_ADMIN_EMAIL    := admin@e2e.example.test
+E2E_ADMIN_PASSWORD := mot-de-passe-e2e-factice
+
+.PHONY: e2e
+e2e: ## Parcours de bout en bout : pile neuve, parcours, puis arret de la pile
+	@status=0; { $(MAKE) e2e-up && (cd e2e && npm test); } \
+		|| { status=$$?; $(E2E_COMPOSE) logs --no-color --tail=200 server; }; \
+		$(MAKE) e2e-down; exit $$status
+
+.PHONY: e2e-up
+e2e-up: ## Pile e2e neuve sur :8090 : image construite depuis les sources, base vide, compte admin
+	$(E2E_COMPOSE) down -v --remove-orphans
+	$(E2E_COMPOSE) up -d --wait $(if $(E2E_NO_BUILD),,--build)
+	$(E2E_COMPOSE) exec -T -e SEED_PASSWORD=$(E2E_ADMIN_PASSWORD) server \
+		seed -email=$(E2E_ADMIN_EMAIL) -firstname=Ada -lastname=Admin -role=admin
+
+.PHONY: e2e-down
+e2e-down: ## Arrete la pile e2e et efface ses donnees
+	$(E2E_COMPOSE) down -v --remove-orphans
 
 .PHONY: docker-build
 docker-build: ## Construit l'image de production (tests inclus)

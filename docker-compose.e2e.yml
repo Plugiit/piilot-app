@@ -1,0 +1,73 @@
+# Pile des tests de bout en bout : l'image de production, une base et un Redis
+# jetables. Seule l'application est publiee, sur 127.0.0.1 : Postgres et Redis
+# restent dans le reseau de la pile, et ne gênent pas ceux d'un poste de
+# developpement.
+#
+#   make e2e        pile neuve, parcours, puis arret
+#
+# Toutes les valeurs ici sont des valeurs de test, sans rien de secret. Celles
+# que les parcours connaissent aussi sont reprises dans e2e/support/env.ts.
+name: piilot-e2e
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: piilot
+      POSTGRES_PASSWORD: piilot
+      POSTGRES_DB: piilot
+    # En memoire : une pile neuve part d'une base vide, et plus vite.
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U piilot"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  server:
+    image: piilot-app:e2e
+    build:
+      context: .
+      target: production
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      # La configuration de production, cookies Secure compris : Chromium les
+      # accepte sur http://localhost.
+      APP_ENV: production
+      DATABASE_URL: postgres://piilot:piilot@postgres:5432/piilot?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET: cle-de-test-e2e-factice-assez-longue-pour-la-validation
+      PUBLIC_BASE_URL: http://localhost:${E2E_PORT:-8090}
+      ADMIN_ORIGINS: http://localhost:${E2E_PORT:-8090}
+      # La session admin est ouverte une fois et partagee par les workers : un
+      # rafraichissement dans l'un passerait pour un rejeu dans les autres, qui
+      # perdraient leur session au rafraichissement suivant. Deux heures
+      # couvrent une execution, sans aucun rafraichissement.
+      ACCESS_TOKEN_TTL: 2h
+      # Aucun appel au-dehors pendant les parcours.
+      UPDATE_CHECK: "false"
+      # E-mail entrant par le webhook brut, sans boite IMAP.
+      INBOUND_ADDRESS: support@agence.example.test
+      INBOUND_WEBHOOK_SECRET: secret-webhook-e2e-factice
+    ports:
+      - "127.0.0.1:${E2E_PORT:-8090}:8080"
+    # Celle de l'image sonde toutes les 15 s : `up --wait` attendrait d'autant.
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health/ready"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

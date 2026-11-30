@@ -14,3 +14,4 @@ api/data
 .idea
 .vscode
 docker-compose*.yml
+e2e

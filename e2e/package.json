@@ -1,0 +1,18 @@
+{
+  "name": "piilot-e2e",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "version": "0.0.0",
+  "scripts": {
+    "test": "playwright test",
+    "check": "tsc --noEmit && playwright test --list"
+  },
+  "dependencies": {
+    "openapi-fetch": "0.17.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "@types/node": "24.13.3",
+    "typescript": "5.9.3"
+  }
+}
