@@ -11,7 +11,7 @@ de release GitHub. Voir « Publier une version » dans le README.
 
 <!-- releases -->
 
-## [1.7.0] — Qualité, documents et santé du site
+## [1.7.0] — Qualité, documents et santé du site · 2026-11-30
 
 Chaque projet client a désormais son cadre écrit, du devis au PV de recette, et Piilot refuse de faire avancer un projet sans ses pièces. Le client accepte ces pièces depuis le portail, sans prestataire de signature : un accusé horodaté, depuis son compte, sur une version figée par son empreinte. Il voit aussi la santé de ses sites. Enfin, les parcours clés sont joués de bout en bout à chaque pull request : la CI échoue si l'un d'eux casse.
 
