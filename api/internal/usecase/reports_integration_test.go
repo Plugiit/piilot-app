@@ -4,9 +4,11 @@ package usecase_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,7 +66,7 @@ func TestLeRapportMensuelSeFigeEtSEnvoie(t *testing.T) {
 		`INSERT INTO uptime_daily (monitor_id, day, checks_total, checks_up, checks_down, ping_sum, ping_count)
 		 SELECT $2, d::date, 100, CASE WHEN d::date = '2026-09-12' THEN 90 ELSE 100 END, CASE WHEN d::date = '2026-09-12' THEN 10 ELSE 0 END, 20000, 100
 		 FROM generate_series('2026-09-01'::date, '2026-09-30'::date, interval '1 day') d WHERE $1::uuid IS NOT NULL`,
-		`INSERT INTO uptime_incidents (monitor_id, started_at, ended_at, message, source) VALUES ($2, '2026-09-12 10:00:00+02', '2026-09-12 10:40:00+02', 'timeout', 'webhook') RETURNING $1::uuid`,
+		`INSERT INTO uptime_incidents (monitor_id, started_at, ended_at, message, source) VALUES ($2, '2026-09-12 10:00:00+02', '2026-09-12 10:40:00+02', 'timeout of 48000ms exceeded', 'webhook') RETURNING $1::uuid`,
 		`INSERT INTO deployments (project_id, provider, kind, name, environment, url, deployed_at) VALUES ($1, 'github', 'release', 'v2.4.0', 'production', '', '2026-09-20 15:00:00+02') RETURNING $2::uuid`,
 	} {
 		if _, err := pool.Exec(ctx, q, client.projectID, monitorID); err != nil {
@@ -99,6 +101,12 @@ func TestLeRapportMensuelSeFigeEtSEnvoie(t *testing.T) {
 	}
 	if d.Availability != nil && *d.Availability.Sites[0].AvgResponseMS != 200 {
 		t.Errorf("temps de reponse : %v", *d.Availability.Sites[0].AvgResponseMS)
+	}
+	// L'equipe lit la raison brute de Kuma a cote de son libelle.
+	if d.Availability != nil && len(d.Availability.Incidents) == 1 {
+		if i := d.Availability.Incidents[0]; i.Message != "timeout of 48000ms exceeded" || i.Reason != "Le site ne répondait pas" {
+			t.Errorf("incident vu de l'equipe : %+v", i)
+		}
 	}
 	// L'interne compte sur le temps inclus, mais n'est pas listee.
 	if iv := d.Interventions; iv == nil || len(iv.Items) != 1 || iv.ConsumedMinutes != 80 || iv.VisibleMinutes != 50 || iv.OverrunMinutes != 20 {
@@ -150,6 +158,18 @@ func TestLeRapportMensuelSeFigeEtSEnvoie(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM email_outbox WHERE to_address = 'dirigeant@client.test' AND kind = 'monthly_report' AND html_body LIKE '%/client/rapports/' || $1 || '%'`, id.String()).Scan(&queued); err != nil || queued != 1 {
 		t.Errorf("e-mail en file : %d, %v", queued, err)
 	}
+	// L'e-mail dit le libelle clair, jamais la raison brute. Le texte ne liste
+	// pas les incidents : il ne doit pas davantage porter la raison.
+	var html, text string
+	if err := pool.QueryRow(ctx, `SELECT html_body, text_body FROM email_outbox WHERE to_address = 'dirigeant@client.test' AND kind = 'monthly_report'`).Scan(&html, &text); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(html, "48000ms") || !strings.Contains(html, "Le site ne répondait pas") {
+		t.Error("e-mail HTML : raison brute ou libelle manquant")
+	}
+	if strings.Contains(text, "48000ms") {
+		t.Error("e-mail texte : raison brute")
+	}
 
 	// Envoye, il ne change plus : ni par le service, ni par la base.
 	if _, err := reports.Unvalidate(ctx, id); !errors.Is(err, domain.ErrConflict) {
@@ -167,6 +187,15 @@ func TestLeRapportMensuelSeFigeEtSEnvoie(t *testing.T) {
 	read, err := reports.PortalReport(ctx, client.userID, id)
 	if err != nil || read.Editorial != "Un mois calme, une alerte courte le 12." || read.Data.Interventions.ConsumedMinutes != 80 {
 		t.Errorf("rapport du client : %+v, %v", read, err)
+	}
+	// La reponse de l'API, telle que le portail la recoit : le libelle, jamais
+	// la raison brute de Kuma.
+	body, err := json.Marshal(read)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), "48000ms") || !strings.Contains(string(body), `"reason":"Le site ne répondait pas"`) {
+		t.Errorf("incident du rapport cote client : %s", body)
 	}
 	other := newPortalClient(t, pool)
 	if _, err := reports.PortalReport(ctx, other.userID, id); !errors.Is(err, domain.ErrNotFound) {

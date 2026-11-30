@@ -101,7 +101,13 @@ type ReportIncident struct {
 	StartedAt       time.Time  `json:"started_at"`
 	EndedAt         *time.Time `json:"ended_at"`
 	DurationSeconds *int32     `json:"duration_seconds"`
-	Message         string     `json:"message"`
+	// La raison brute donnee par Kuma, pour l'equipe : vide pour le client
+	// (voir labelIncidents).
+	Message string `json:"message"`
+	// Le libelle clair, calcule a la lecture et jamais vide. Absent de la
+	// photo enregistree : regenerer un brouillon d'avant ce libelle ne le
+	// fait pas passer pour modifie.
+	Reason string `json:"reason,omitempty"`
 }
 
 // ReportAudience est la section « Audience » : la photo figee du mois du site
@@ -1134,6 +1140,7 @@ func (s *ReportService) load(ctx context.Context, id uuid.UUID) (db.GetReportRow
 	if err := json.Unmarshal(row.Payload, &data); err != nil {
 		return row, ReportData{}, fmt.Errorf("rapport illisible : %w", err)
 	}
+	data.labelIncidents(true)
 	data.Project.Name = row.ProjectName
 	if row.ClientName != nil {
 		data.Project.ClientName = *row.ClientName
@@ -1643,6 +1650,8 @@ func (s *ReportService) PortalReport(ctx context.Context, userID, id uuid.UUID) 
 		return PortalReport{}, fmt.Errorf("rapport illisible : %w", err)
 	}
 	data.Project.Name = row.ProjectName
+	// La raison brute d'une panne reste a l'agence : le client lit son libelle.
+	data.labelIncidents(false)
 	// Les drapeaux de relecture restent a l'agence : le client lit ce qui s'est
 	// passe, pas ce qui a retenu le rapport.
 	if data.Updates != nil {
@@ -1736,8 +1745,9 @@ func reportMailOf(d ReportData, editorial string) mailer.ReportMail {
 		if site.AvgResponseMS != nil {
 			out.Figures = append(out.Figures, mailer.ReportFigure{Label: "Temps de réponse moyen", Value: fmt.Sprintf("%d ms", *site.AvgResponseMS)})
 		}
+		// L'e-mail part au client : le libelle clair, jamais la raison brute.
 		for _, i := range a.Incidents {
-			detail := i.Message
+			detail := incidentReason(i.Message)
 			if i.DurationSeconds != nil {
 				detail = strings.TrimSpace(fmt.Sprintf("%s · %s", minutesText((*i.DurationSeconds+59)/60), detail))
 			}

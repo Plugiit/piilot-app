@@ -1043,7 +1043,11 @@ Ce que Piilot en fait :
   — tout va bien, certificat à renouveler (14 jours ou moins), incidents ce
   mois-ci, hors ligne — et la page *Santé du site* : état, trente jours,
   certificat et incidents du mois. Le certificat vient de `/metrics` : Kuma
-  donne les jours restants, l'échéance s'en déduit à un jour près.
+  donne les jours restants, l'échéance s'en déduit à un jour près. Une panne
+  s'y dit en clair, comme dans le rapport mensuel : « Le site ne répondait
+  pas », « Erreur du serveur », « Page introuvable », « Certificat
+  invalide », « Adresse introuvable », sinon « Site indisponible ». L'API
+  traduit la raison de Kuma ; la raison brute ne quitte pas l'équipe.
 
 Aucun écran n'appelle Kuma : la relève est une tâche de fond, et la page du
 module lit ce qu'elle a écrit.

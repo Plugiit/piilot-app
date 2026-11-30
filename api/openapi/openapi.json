@@ -25857,7 +25857,8 @@
           "started_at",
           "ended_at",
           "duration_seconds",
-          "message"
+          "message",
+          "reason"
         ],
         "properties": {
           "site": {
@@ -25881,7 +25882,12 @@
             ]
           },
           "message": {
-            "type": "string"
+            "type": "string",
+            "description": "La raison brute donnée par Uptime Kuma, pour l'équipe. Toujours vide dans le rapport du portail : le client lit `reason`."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Le libellé clair de la panne, déduit de la raison de Kuma côté serveur : « Le site ne répondait pas », « Erreur du serveur », « Page introuvable », « Certificat invalide », « Adresse introuvable » ou « Site indisponible »."
           }
         }
       },
@@ -26804,7 +26810,7 @@
           "started_at",
           "ended_at",
           "duration_seconds",
-          "message"
+          "reason"
         ],
         "properties": {
           "id": {
@@ -26833,9 +26839,9 @@
             ],
             "description": "Nulle tant que la panne dure."
           },
-          "message": {
+          "reason": {
             "type": "string",
-            "description": "La raison donnée par Kuma ; vide quand l'incident a été déduit de la relève."
+            "description": "Le libellé clair de la panne, déduit de la raison de Kuma côté serveur : « Le site ne répondait pas », « Erreur du serveur », « Page introuvable », « Certificat invalide », « Adresse introuvable » ou « Site indisponible ». La raison brute reste à l'équipe."
           }
         }
       },

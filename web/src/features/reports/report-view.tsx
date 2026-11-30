@@ -108,7 +108,12 @@ function Availability({ section }: { section: NonNullable<ReportData['availabili
               </span>
               <span className="min-w-0 flex-1 text-[#1b1b1b]">
                 Interruption de {i.site}
-                {i.message !== '' && <span className="text-[#73757c]"> · {i.message}</span>}
+                <span className="text-[#73757c]"> · {i.reason}</span>
+                {/* La raison brute de Kuma n'arrive qu'a l'equipe : le portail la recoit
+                    vide. Un PDF imprime depuis l'apercu part au client : elle n'y est pas. */}
+                {i.message !== '' && (
+                  <span className="block text-[12px] break-words text-[#73757c] print:hidden">Kuma, pour l’équipe : {i.message}</span>
+                )}
               </span>
               <span className="text-[13px] text-[#4b4b4f] tabular-nums">
                 {i.duration_seconds === null ? 'en cours à la fin du mois' : formatIncident(i.duration_seconds)}

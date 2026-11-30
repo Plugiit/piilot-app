@@ -7872,7 +7872,10 @@ export interface components {
             /** Format: date-time */
             ended_at: string | null;
             duration_seconds: number | null;
+            /** @description La raison brute donnée par Uptime Kuma, pour l'équipe. Toujours vide dans le rapport du portail : le client lit `reason`. */
             message: string;
+            /** @description Le libellé clair de la panne, déduit de la raison de Kuma côté serveur : « Le site ne répondait pas », « Erreur du serveur », « Page introuvable », « Certificat invalide », « Adresse introuvable » ou « Site indisponible ». */
+            reason: string;
         };
         ReportAvailability: {
             sites: components["schemas"]["ReportSite"][];
@@ -8123,8 +8126,8 @@ export interface components {
             ended_at: string | null;
             /** @description Nulle tant que la panne dure. */
             duration_seconds: number | null;
-            /** @description La raison donnée par Kuma ; vide quand l'incident a été déduit de la relève. */
-            message: string;
+            /** @description Le libellé clair de la panne, déduit de la raison de Kuma côté serveur : « Le site ne répondait pas », « Erreur du serveur », « Page introuvable », « Certificat invalide », « Adresse introuvable » ou « Site indisponible ». La raison brute reste à l'équipe. */
+            reason: string;
         };
         PortalIncidentPage: {
             items: components["schemas"]["PortalIncident"][];

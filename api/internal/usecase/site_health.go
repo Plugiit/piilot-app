@@ -167,7 +167,8 @@ type PortalIncident struct {
 	EndedAt   *time.Time `json:"ended_at"`
 	// Nulle tant que la panne dure.
 	DurationSeconds *int32 `json:"duration_seconds"`
-	Message         string `json:"message"`
+	// Le libelle clair de la panne. La raison brute de Kuma reste a l'equipe.
+	Reason string `json:"reason"`
 }
 
 // PortalIncidentPage est une page des incidents du mois.
@@ -264,7 +265,7 @@ func (s *UptimeService) PortalSiteHealth(ctx context.Context, userID, projectID 
 		for _, i := range incidents {
 			out.Incidents.Items = append(out.Incidents.Items, PortalIncident{
 				ID: i.ID, Site: i.MonitorName, StartedAt: i.StartedAt, EndedAt: i.EndedAt,
-				DurationSeconds: i.DurationSeconds, Message: i.Message,
+				DurationSeconds: i.DurationSeconds, Reason: incidentReason(i.Message),
 			})
 		}
 	}
