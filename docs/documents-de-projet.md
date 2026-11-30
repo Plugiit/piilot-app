@@ -67,8 +67,8 @@
 
 Esquisses SQL : les noms et les contraintes sont ceux de la future migration,
 les commentaires y seront complétés. Les numéros de migration seront fixés à
-l'écriture : `master` s'arrête à `000063`, et la santé du site prévoit
-`000064_site_health`. Celle qui fusionne en second renumérote.
+l'écriture. Le lot 1 a pris `000065_project_documents`, après
+`000064_site_health` ; les lots suivants prennent les numéros d'après.
 
 ### 1.1 Documents déposés (lot 1)
 
