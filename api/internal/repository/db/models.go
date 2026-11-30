@@ -679,6 +679,7 @@ type Project struct {
 	ClientActionsPending int32      `json:"client_actions_pending"`
 	WarrantyStartsOn     *time.Time `json:"warranty_starts_on"`
 	WarrantyEndsOn       *time.Time `json:"warranty_ends_on"`
+	PersonalData         *bool      `json:"personal_data"`
 }
 
 type ProjectAnalyticsWebsite struct {
@@ -788,6 +789,18 @@ type ProjectReportRecipient struct {
 type ProjectService struct {
 	ProjectID uuid.UUID `json:"project_id"`
 	ServiceID uuid.UUID `json:"service_id"`
+}
+
+type ProjectStageOverride struct {
+	ID             uuid.UUID  `json:"id"`
+	ProjectID      uuid.UUID  `json:"project_id"`
+	FromStatus     string     `json:"from_status"`
+	ToStatus       string     `json:"to_status"`
+	Missing        []string   `json:"missing"`
+	Reason         string     `json:"reason"`
+	CreatedBy      *uuid.UUID `json:"created_by"`
+	CreatedByEmail string     `json:"created_by_email"`
+	CreatedAt      time.Time  `json:"created_at"`
 }
 
 type ProjectTemplate struct {

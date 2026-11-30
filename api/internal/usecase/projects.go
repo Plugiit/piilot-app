@@ -125,10 +125,13 @@ type ProjectDetail struct {
 	RepoURL              string   `json:"repo_url"`
 	IsFavorite           bool     `json:"is_favorite"`
 	// Projet de l'agence pour elle-meme : son temps n'est pas facturable.
-	IsInternal bool         `json:"is_internal"`
-	Files      []Attachment `json:"files"`
-	Services   []ServiceTag `json:"services"`
-	LogoURL    *string      `json:"logo_url"`
+	IsInternal bool `json:"is_internal"`
+	// Le projet traite-t-il des donnees personnelles ? Nul : la question n'a
+	// pas ete posee, et l'entree en production l'exige.
+	PersonalData *bool        `json:"personal_data"`
+	Files        []Attachment `json:"files"`
+	Services     []ServiceTag `json:"services"`
+	LogoURL      *string      `json:"logo_url"`
 	// Le site est surveille mais sans statistiques : le client ne voit que sa
 	// disponibilite, l'equipe est invitee a lier son site Umami.
 	MissingStatistics bool `json:"missing_statistics"`
@@ -199,6 +202,12 @@ type CreateProjectInput struct {
 	ServiceIDs  []uuid.UUID
 	// Modele dont le projet recoit les jalons, les taches et les services.
 	TemplateID *uuid.UUID
+	// Le projet traite-t-il des donnees personnelles ? Nul : pas encore dit.
+	PersonalData *bool
+	// Creer le projet dans une etape gardee malgre ce qui manque : le motif
+	// (dix caracteres au moins) et la permission documents.manage.
+	StageOverrideReason string
+	CanOverrideStage    bool
 }
 
 // UpdateProjectInput ne porte que ce qui change : un champ absent garde sa
@@ -224,6 +233,12 @@ type UpdateProjectInput struct {
 	// detache tous. La difference compte : une mise a jour partielle ne doit
 	// pas effacer ce qu'elle ignore.
 	ServiceIDs *[]uuid.UUID
+	// Reponse sur les donnees personnelles : oui ou non, jamais remise a nul.
+	PersonalData *bool
+	// Passer dans une etape gardee malgre ce qui manque : le motif (dix
+	// caracteres au moins) et la permission documents.manage.
+	StageOverrideReason *string
+	CanOverrideStage    bool
 }
 
 // Statuts acceptes, en un seul endroit. Le CHECK de la base dit la meme chose ;
@@ -520,6 +535,7 @@ func (s *ProjectService) Get(ctx context.Context, id, viewer uuid.UUID) (Project
 		RepoURL:              row.RepoUrl,
 		IsFavorite:           row.IsFavorite,
 		IsInternal:           row.IsInternal,
+		PersonalData:         row.PersonalData,
 		Files:                files,
 		ClientID:             row.ClientID,
 		ClientName:           row.ClientName,
@@ -613,6 +629,10 @@ func (s *ProjectService) Create(ctx context.Context, in CreateProjectInput) (Pro
 			"client": "Un projet appartient à un client",
 		})
 	}
+	reason, err := stageOverrideReason(in.StageOverrideReason != "", in.StageOverrideReason, in.CanOverrideStage)
+	if err != nil {
+		return ProjectDetail{}, err
+	}
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -627,24 +647,54 @@ func (s *ProjectService) Create(ctx context.Context, in CreateProjectInput) (Pro
 		return ProjectDetail{}, err
 	}
 
+	// L'identifiant est tire ici : la derogation doit le designer avant
+	// l'insertion, que le controle des etapes juge.
+	projectID := uuid.New()
+	var missing []string
+	if reason != "" {
+		if missing, err = qtx.StageMissingFor(ctx, db.StageMissingForParams{
+			ProjectID: projectID, Internal: false, Personal: in.PersonalData, Stage: in.Status,
+		}); err != nil {
+			return ProjectDetail{}, fmt.Errorf("controle de l'etape : %w", err)
+		}
+		if len(missing) > 0 {
+			if err := qtx.SetStageOverride(ctx, projectID.String()); err != nil {
+				return ProjectDetail{}, fmt.Errorf("derogation d'etape : %w", err)
+			}
+		}
+	}
+
 	project, err := qtx.CreateProject(ctx, db.CreateProjectParams{
-		ClientID:    clientID,
-		Name:        name,
-		Description: strings.TrimSpace(in.Description),
-		Status:      in.Status,
-		Priority:    in.Priority,
-		FigmaUrl:    in.FigmaURL,
-		ProdUrl:     in.ProdURL,
-		PreprodUrl:  in.PreprodURL,
-		RepoUrl:     in.RepoURL,
-		Progress:    int16(in.Progress),
-		HoursSold:   in.HoursSold,
-		StartsOn:    in.StartsOn,
-		DueOn:       in.DueOn,
-		CreatedBy:   &in.CreatedBy,
+		ID:           &projectID,
+		ClientID:     clientID,
+		Name:         name,
+		Description:  strings.TrimSpace(in.Description),
+		Status:       in.Status,
+		Priority:     in.Priority,
+		FigmaUrl:     in.FigmaURL,
+		ProdUrl:      in.ProdURL,
+		PreprodUrl:   in.PreprodURL,
+		RepoUrl:      in.RepoURL,
+		Progress:     int16(in.Progress),
+		HoursSold:    in.HoursSold,
+		StartsOn:     in.StartsOn,
+		DueOn:        in.DueOn,
+		CreatedBy:    &in.CreatedBy,
+		PersonalData: in.PersonalData,
 	})
 	if err != nil {
+		if blocked, ok := stageBlocked(err, in.Status); ok {
+			return ProjectDetail{}, blocked
+		}
 		return ProjectDetail{}, fmt.Errorf("creation du projet : %w", err)
+	}
+
+	if len(missing) > 0 {
+		if err := qtx.InsertStageOverride(ctx, db.InsertStageOverrideParams{
+			ProjectID: project.ID, FromStatus: "", ToStatus: in.Status, Missing: missing, Reason: reason, CreatedBy: in.CreatedBy,
+		}); err != nil {
+			return ProjectDetail{}, fmt.Errorf("inscription de la derogation : %w", err)
+		}
 	}
 
 	for _, member := range in.TeamIDs {
@@ -795,7 +845,60 @@ func (s *ProjectService) Update(ctx context.Context, id, viewer uuid.UUID, in Up
 		progress = &value
 	}
 
-	if _, err := s.q.UpdateProject(ctx, db.UpdateProjectParams{
+	reason, err := stageOverrideReason(in.StageOverrideReason != nil, textOf(in.StageOverrideReason), in.CanOverrideStage)
+	if err != nil {
+		return ProjectDetail{}, err
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return ProjectDetail{}, fmt.Errorf("ouverture de la transaction : %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := s.q.WithTx(tx)
+
+	current, err := q.LockProjectStage(ctx, id)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ProjectDetail{}, domain.ErrNotFound
+		}
+		return ProjectDetail{}, fmt.Errorf("lecture du projet : %w", err)
+	}
+	target := current.Status
+	if in.Status != nil {
+		target = *in.Status
+	}
+
+	// Une derogation : ce qui manque s'inscrit avec son motif, puis le
+	// controle laisse passer ce seul projet, le temps de cette transaction.
+	if reason != "" {
+		internal, personal := current.IsInternal, current.PersonalData
+		if in.IsInternal != nil {
+			internal = *in.IsInternal
+		}
+		if in.PersonalData != nil {
+			personal = in.PersonalData
+		}
+		entering := target != current.Status || (current.IsInternal && !internal)
+		missing, err := q.StageMissingFor(ctx, db.StageMissingForParams{
+			ProjectID: id, Internal: internal, Personal: personal, Stage: target,
+		})
+		if err != nil {
+			return ProjectDetail{}, fmt.Errorf("controle de l'etape : %w", err)
+		}
+		if entering && len(missing) > 0 {
+			if err := q.InsertStageOverride(ctx, db.InsertStageOverrideParams{
+				ProjectID: id, FromStatus: current.Status, ToStatus: target, Missing: missing, Reason: reason, CreatedBy: viewer,
+			}); err != nil {
+				return ProjectDetail{}, fmt.Errorf("inscription de la derogation : %w", err)
+			}
+			if err := q.SetStageOverride(ctx, id.String()); err != nil {
+				return ProjectDetail{}, fmt.Errorf("derogation d'etape : %w", err)
+			}
+		}
+	}
+
+	if _, err := q.UpdateProject(ctx, db.UpdateProjectParams{
 		ID:            id,
 		Name:          in.Name,
 		Description:   in.Description,
@@ -808,6 +911,7 @@ func (s *ProjectService) Update(ctx context.Context, id, viewer uuid.UUID, in Up
 		Progress:      progress,
 		HoursSold:     in.HoursSold,
 		IsInternal:    in.IsInternal,
+		PersonalData:  in.PersonalData,
 		ClientID:      in.ClientID,
 		StartsOn:      in.StartsOn,
 		ClearStartsOn: in.ClearStartsOn,
@@ -820,6 +924,9 @@ func (s *ProjectService) Update(ctx context.Context, id, viewer uuid.UUID, in Up
 		if isEvidenceClientLock(err) {
 			return ProjectDetail{}, ErrProjectClientLocked
 		}
+		if blocked, ok := stageBlocked(err, target); ok {
+			return ProjectDetail{}, blocked
+		}
 		return ProjectDetail{}, fmt.Errorf("mise a jour du projet : %w", err)
 	}
 
@@ -827,12 +934,12 @@ func (s *ProjectService) Update(ctx context.Context, id, viewer uuid.UUID, in Up
 	// partielle ignore, elle ne doit pas l'effacer. Une tranche vide, elle,
 	// detache tout — c'est ce que dit un selecteur qu'on a vide.
 	if in.ServiceIDs != nil {
-		if err := s.q.SetProjectServices(ctx, id); err != nil {
+		if err := q.SetProjectServices(ctx, id); err != nil {
 			return ProjectDetail{}, fmt.Errorf("remise a zero des services : %w", err)
 		}
 
 		for _, serviceID := range *in.ServiceIDs {
-			if err := s.q.AddProjectService(ctx, db.AddProjectServiceParams{
+			if err := q.AddProjectService(ctx, db.AddProjectServiceParams{
 				ProjectID: id,
 				ServiceID: serviceID,
 			}); err != nil {
@@ -845,6 +952,10 @@ func (s *ProjectService) Update(ctx context.Context, id, viewer uuid.UUID, in Up
 				return ProjectDetail{}, fmt.Errorf("affectation des services : %w", err)
 			}
 		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return ProjectDetail{}, fmt.Errorf("validation de la transaction : %w", err)
 	}
 
 	return s.Get(ctx, id, viewer)
@@ -1011,6 +1122,115 @@ func isForeignKeyViolation(err error) bool {
 //
 // L'unicite est arbitree par la base et non par une lecture prealable : entre
 // le SELECT et l'INSERT, deux requetes simultanees passeraient toutes les deux.
+// ErrStageBlocked : le projet n'a pas ce qu'exige l'etape demandee. Les
+// details portent l'etape et les manques, par codes : l'ecran les traduit.
+func ErrStageBlocked(status string, missing []string) *domain.Error {
+	return &domain.Error{
+		Status: http.StatusConflict, Code: "STAGE_BLOCKED",
+		Message: "Ce projet n'a pas ce qu'exige cette étape",
+		Details: map[string]any{"status": status, "missing": missing},
+	}
+}
+
+// stageBlocked reconnait le refus du controle des etapes (SQLSTATE PI409,
+// manques dans le detail) et le traduit.
+func stageBlocked(err error, status string) (*domain.Error, bool) {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "PI409" {
+		return nil, false
+	}
+	missing := []string{}
+	for _, code := range strings.Split(pgErr.Detail, ",") {
+		if code = strings.TrimSpace(code); code != "" {
+			missing = append(missing, code)
+		}
+	}
+	return ErrStageBlocked(status, missing), true
+}
+
+// StageOverride est un passage d'etape fait malgre un manque.
+type StageOverride struct {
+	ID         uuid.UUID `json:"id"`
+	FromStatus string    `json:"from_status"`
+	ToStatus   string    `json:"to_status"`
+	Missing    []string  `json:"missing"`
+	Reason     string    `json:"reason"`
+	By         string    `json:"by"`
+	At         time.Time `json:"at"`
+}
+
+// ProjectStage dit ou en est un projet face aux etapes gardees : ce qui lui
+// manque pour la production et pour la livraison, et les derogations passees.
+type ProjectStage struct {
+	Status            string          `json:"status"`
+	IsInternal        bool            `json:"is_internal"`
+	PersonalData      *bool           `json:"personal_data"`
+	MissingProduction []string        `json:"missing_production"`
+	MissingDelivery   []string        `json:"missing_delivery"`
+	Overrides         []StageOverride `json:"overrides"`
+}
+
+// projectStage lit l'etape d'un projet. La regle est celle de la base
+// (project_stage_missing) : l'ecran affiche ce que le controle refuserait.
+func projectStage(ctx context.Context, q *db.Queries, projectID uuid.UUID) (ProjectStage, error) {
+	row, err := q.GetProjectStage(ctx, projectID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ProjectStage{}, domain.ErrNotFound
+		}
+		return ProjectStage{}, fmt.Errorf("etape du projet : %w", err)
+	}
+	overrides, err := q.ListStageOverrides(ctx, projectID)
+	if err != nil {
+		return ProjectStage{}, fmt.Errorf("derogations du projet : %w", err)
+	}
+	out := ProjectStage{
+		Status: row.Status, IsInternal: row.IsInternal, PersonalData: row.PersonalData,
+		MissingProduction: row.MissingProduction, MissingDelivery: row.MissingDelivery,
+		Overrides: make([]StageOverride, 0, len(overrides)),
+	}
+	if out.MissingProduction == nil {
+		out.MissingProduction = []string{}
+	}
+	if out.MissingDelivery == nil {
+		out.MissingDelivery = []string{}
+	}
+	for _, o := range overrides {
+		out.Overrides = append(out.Overrides, StageOverride{
+			ID: o.ID, FromStatus: o.FromStatus, ToStatus: o.ToStatus, Missing: o.Missing,
+			Reason: o.Reason, By: o.CreatedByEmail, At: o.CreatedAt,
+		})
+	}
+	return out, nil
+}
+
+// minOverrideReason : un motif de derogation dit pourquoi, pas « ok ».
+const minOverrideReason = 10
+
+// stageOverrideReason verifie une demande de derogation : la permission, et
+// un motif d'au moins dix caracteres. Rend le motif nettoye, vide sans
+// demande.
+func stageOverrideReason(asked bool, raw string, allowed bool) (string, error) {
+	if !asked {
+		return "", nil
+	}
+	if !allowed {
+		return "", domain.ErrForbidden.WithMessage("Passer outre une étape demande la permission documents.manage")
+	}
+	reason := strings.TrimSpace(raw)
+	if len([]rune(reason)) < minOverrideReason {
+		return "", domain.ErrValidation.WithDetails(map[string]any{
+			"stage_override_reason": fmt.Sprintf("Le motif fait au moins %d caractères", minOverrideReason),
+		})
+	}
+	if len([]rune(reason)) > 1000 {
+		return "", domain.ErrValidation.WithDetails(map[string]any{
+			"stage_override_reason": "Le motif ne dépasse pas 1000 caractères",
+		})
+	}
+	return reason, nil
+}
+
 // ErrProjectClientLocked : le projet porte des documents publies ou des
 // accuses ; le changer de client montrerait au nouveau les pieces de l'ancien.
 var ErrProjectClientLocked = &domain.Error{

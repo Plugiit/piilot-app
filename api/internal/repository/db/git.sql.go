@@ -29,7 +29,7 @@ func (q *Queries) GetGitWebhook(ctx context.Context) (GetGitWebhookRow, error) {
 }
 
 const getProjectByRepoURL = `-- name: GetProjectByRepoURL :one
-SELECT id, client_id, name, status, progress, hours_sold, hours_spent, starts_on, due_on, tasks_total, tasks_done, created_by, created_at, updated_at, deleted_at, description, priority, figma_url, prod_url, preprod_url, deliverables_pending, is_internal, logo_key, repo_url, client_actions_pending, warranty_starts_on, warranty_ends_on FROM projects WHERE repo_url = $1 AND deleted_at IS NULL LIMIT 1
+SELECT id, client_id, name, status, progress, hours_sold, hours_spent, starts_on, due_on, tasks_total, tasks_done, created_by, created_at, updated_at, deleted_at, description, priority, figma_url, prod_url, preprod_url, deliverables_pending, is_internal, logo_key, repo_url, client_actions_pending, warranty_starts_on, warranty_ends_on, personal_data FROM projects WHERE repo_url = $1 AND deleted_at IS NULL LIMIT 1
 `
 
 func (q *Queries) GetProjectByRepoURL(ctx context.Context, repoUrl string) (Project, error) {
@@ -63,6 +63,7 @@ func (q *Queries) GetProjectByRepoURL(ctx context.Context, repoUrl string) (Proj
 		&i.ClientActionsPending,
 		&i.WarrantyStartsOn,
 		&i.WarrantyEndsOn,
+		&i.PersonalData,
 	)
 	return i, err
 }

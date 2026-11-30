@@ -14,8 +14,65 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/plugiit/piilot-app/api/internal/repository/db"
 	"github.com/plugiit/piilot-app/api/internal/usecase"
 )
+
+// gated passe une ecriture de projet dans une etape gardee (production,
+// livre, hebergement) comme le fait l'import : une derogation declaree pour
+// ce seul projet, le temps de la transaction. Les fixtures n'ont ni devis ni
+// cahier des charges acceptes ; les tests du controle des etapes, eux, n'y
+// passent pas.
+func gated(t *testing.T, pool *pgxpool.Pool, projectID uuid.UUID, sql string, args ...any) {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT set_config('piilot.stage_override', $1, true)`, projectID.String()); err != nil {
+		t.Fatalf("derogation de la fixture : %v", err)
+	}
+	if _, err := tx.Exec(ctx, sql, args...); err != nil {
+		t.Fatalf("ecriture du projet : %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// gatedProject cree un projet par la requete de l'application, dans une etape
+// gardee, avec la meme derogation que gated.
+func gatedProject(t *testing.T, pool *pgxpool.Pool, params db.CreateProjectParams) db.Project {
+	t.Helper()
+	ctx := context.Background()
+	id := uuid.New()
+	params.ID = &id
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT set_config('piilot.stage_override', $1, true)`, id.String()); err != nil {
+		t.Fatalf("derogation de la fixture : %v", err)
+	}
+	project, err := db.New(tx).CreateProject(ctx, params)
+	if err != nil {
+		t.Fatalf("creation du projet : %v", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return project
+}
+
+// gatedProjectErr : gatedProject, sous la forme (projet, erreur) des appels
+// qu'il remplace.
+func gatedProjectErr(t *testing.T, pool *pgxpool.Pool, params db.CreateProjectParams) (db.Project, error) {
+	t.Helper()
+	return gatedProject(t, pool, params), nil
+}
 
 // newProject cree un client et un projet jetables, effaces en fin de test.
 func newProject(t *testing.T, pool *pgxpool.Pool, hoursSold float64) uuid.UUID {
@@ -30,12 +87,10 @@ func newProject(t *testing.T, pool *pgxpool.Pool, hoursSold float64) uuid.UUID {
 	}
 	dropClient(t, pool, clientID)
 
-	if err := pool.QueryRow(ctx,
-		`INSERT INTO projects (client_id, name, status, hours_sold) VALUES ($1, $2, 'production', $3) RETURNING id`,
-		clientID, uniqueName("Projet"), hoursSold,
-	).Scan(&projectID); err != nil {
-		t.Fatalf("creation du projet : %v", err)
-	}
+	projectID = uuid.New()
+	gated(t, pool, projectID,
+		`INSERT INTO projects (id, client_id, name, status, hours_sold) VALUES ($1, $2, $3, 'production', $4)`,
+		projectID, clientID, uniqueName("Projet"), hoursSold)
 	t.Cleanup(func() {
 		if _, err := pool.Exec(context.Background(), `DELETE FROM projects WHERE id = $1`, projectID); err != nil {
 			t.Errorf("nettoyage du projet : %v", err)

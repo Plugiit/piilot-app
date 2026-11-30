@@ -1139,6 +1139,47 @@ func (q *Queries) RgpdClientReports(ctx context.Context, arg RgpdClientReportsPa
 	return items, nil
 }
 
+const rgpdClientStageOverrides = `-- name: RgpdClientStageOverrides :many
+SELECT o.id AS id, to_jsonb(o)::jsonb AS data
+FROM project_stage_overrides o
+WHERE o.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = $1::uuid)
+  AND o.id > $2::uuid
+ORDER BY o.id
+LIMIT $3
+`
+
+type RgpdClientStageOverridesParams struct {
+	Subject  uuid.UUID `json:"subject"`
+	After    uuid.UUID `json:"after"`
+	PageSize int32     `json:"page_size"`
+}
+
+type RgpdClientStageOverridesRow struct {
+	ID   uuid.UUID `json:"id"`
+	Data []byte    `json:"data"`
+}
+
+// Client : les passages d'etape de ses projets faits malgre un manque.
+func (q *Queries) RgpdClientStageOverrides(ctx context.Context, arg RgpdClientStageOverridesParams) ([]RgpdClientStageOverridesRow, error) {
+	rows, err := q.db.Query(ctx, rgpdClientStageOverrides, arg.Subject, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RgpdClientStageOverridesRow{}
+	for rows.Next() {
+		var i RgpdClientStageOverridesRow
+		if err := rows.Scan(&i.ID, &i.Data); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const rgpdClientTicketMessages = `-- name: RgpdClientTicketMessages :many
 SELECT x.id AS id, to_jsonb(x) AS data
 FROM ticket_messages x

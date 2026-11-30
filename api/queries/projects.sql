@@ -115,8 +115,18 @@ WHERE pm.project_id = ANY(sqlc.arg('project_ids')::uuid[])
 ORDER BY pm.project_id, u.firstname, u.lastname;
 
 -- name: CreateProject :one
-INSERT INTO projects (client_id, name, description, status, priority, progress, hours_sold, starts_on, due_on, figma_url, prod_url, preprod_url, created_by, repo_url)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+-- L'identifiant se fixe avant l'insertion quand une derogation d'etape doit
+-- le designer (piilot.stage_override) ; nul, la base le tire.
+INSERT INTO projects (
+    id, client_id, name, description, status, priority, progress, hours_sold, starts_on, due_on,
+    figma_url, prod_url, preprod_url, created_by, repo_url, personal_data
+)
+VALUES (
+    coalesce(sqlc.narg('id')::uuid, uuid_generate_v4()), sqlc.arg('client_id'), sqlc.arg('name'), sqlc.arg('description'),
+    sqlc.arg('status'), sqlc.arg('priority'), sqlc.arg('progress'), sqlc.arg('hours_sold'), sqlc.narg('starts_on'),
+    sqlc.narg('due_on'), sqlc.arg('figma_url'), sqlc.arg('prod_url'), sqlc.arg('preprod_url'), sqlc.narg('created_by'),
+    sqlc.arg('repo_url'), sqlc.narg('personal_data')
+)
 RETURNING *;
 
 -- name: UpdateProject :one
@@ -138,6 +148,8 @@ UPDATE projects SET
     progress    = COALESCE(sqlc.narg('progress')::smallint, progress),
     hours_sold  = COALESCE(sqlc.narg('hours_sold')::numeric, hours_sold),
     is_internal = COALESCE(sqlc.narg('is_internal')::boolean, is_internal),
+    -- Une reponse donnee ne s'efface pas : oui ou non, jamais « pas pose ».
+    personal_data = COALESCE(sqlc.narg('personal_data')::boolean, personal_data),
     client_id   = COALESCE(sqlc.narg('client_id')::uuid, client_id),
     starts_on   = CASE WHEN sqlc.arg('clear_starts_on')::boolean THEN NULL
                        ELSE COALESCE(sqlc.narg('starts_on')::date, starts_on) END,

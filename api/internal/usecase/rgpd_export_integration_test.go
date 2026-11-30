@@ -287,7 +287,7 @@ func TestRgpdExport_UserArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	project, err := e.q.CreateProject(ctx, db.CreateProjectParams{ClientID: client.ID, Name: e.prefix + " projet", Status: "production", Priority: "medium"})
+	project, err := gatedProjectErr(t, e.pool, db.CreateProjectParams{ClientID: client.ID, Name: e.prefix + " projet", Status: "production", Priority: "medium"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +389,7 @@ func TestRgpdExport_ClientArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	project, err := e.q.CreateProject(ctx, db.CreateProjectParams{ClientID: client.ID, Name: e.prefix + " projet", Status: "production", Priority: "high"})
+	project, err := gatedProjectErr(t, e.pool, db.CreateProjectParams{ClientID: client.ID, Name: e.prefix + " projet", Status: "production", Priority: "high"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -222,6 +222,8 @@ type Querier interface {
 	CreateOAuthRequest(ctx context.Context, arg CreateOAuthRequestParams) (uuid.UUID, error)
 	CreateOAuthToken(ctx context.Context, arg CreateOAuthTokenParams) error
 	CreatePasswordReset(ctx context.Context, arg CreatePasswordResetParams) (PasswordReset, error)
+	// L'identifiant se fixe avant l'insertion quand une derogation d'etape doit
+	// le designer (piilot.stage_override) ; nul, la base le tire.
 	CreateProject(ctx context.Context, arg CreateProjectParams) (Project, error)
 	CreateProjectDocument(ctx context.Context, arg CreateProjectDocumentParams) (uuid.UUID, error)
 	CreateProjectFile(ctx context.Context, arg CreateProjectFileParams) (Attachment, error)
@@ -561,6 +563,10 @@ type Querier interface {
 	GetProjectGitSync(ctx context.Context, projectID uuid.UUID) (ProjectGitSync, error)
 	GetProjectPlanForMonth(ctx context.Context, arg GetProjectPlanForMonthParams) (GetProjectPlanForMonthRow, error)
 	GetProjectRepoURL(ctx context.Context, id uuid.UUID) (string, error)
+	// L'etape d'un projet, pour l'onglet Documents : ce qui manque pour la
+	// production et pour la livraison, et la reponse sur les donnees
+	// personnelles.
+	GetProjectStage(ctx context.Context, id uuid.UUID) (GetProjectStageRow, error)
 	GetProjectTemplate(ctx context.Context, id uuid.UUID) (ProjectTemplate, error)
 	// Le refresh a besoin du jeton ET de l'etat du compte pour decider. Les lire
 	// en une jointure plutot qu'en deux requetes evite qu'un compte supprime entre
@@ -649,6 +655,9 @@ type Querier interface {
 	// Un lot de lignes de rapport, passees en tableau JSON :
 	// [{"line":2,"outcome":"created","reason":"","label":"...","entity_id":""}].
 	InsertImportRows(ctx context.Context, arg InsertImportRowsParams) error
+	// La derogation d'un projet importe : son motif nomme l'import, son auteur
+	// est qui l'a lance.
+	InsertImportStageOverride(ctx context.Context, arg InsertImportStageOverrideParams) error
 	// Un e-mail deja recu — releve rejouee, webhook renvoye — ne rentre pas une
 	// seconde fois : la ligne n'est pas rendue.
 	InsertInboundEmail(ctx context.Context, arg InsertInboundEmailParams) ([]uuid.UUID, error)
@@ -665,6 +674,7 @@ type Querier interface {
 	InsertSiteBackupRun(ctx context.Context, arg InsertSiteBackupRunParams) error
 	// Bute sur l'index des lancements actifs si un autre est en cours.
 	InsertSiteUpdateRun(ctx context.Context, arg InsertSiteUpdateRunParams) (uuid.UUID, error)
+	InsertStageOverride(ctx context.Context, arg InsertStageOverrideParams) error
 	// Un mot de passe change rend caducs les autres liens en circulation.
 	InvalidateUserPasswordResets(ctx context.Context, userID uuid.UUID) error
 	IsReportManualReview(ctx context.Context, projectID uuid.UUID) (bool, error)
@@ -835,6 +845,8 @@ type Querier interface {
 	ListEvidenceAcceptanceReports(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceAcceptanceReportsRow, error)
 	ListEvidenceAcceptanceReservations(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceAcceptanceReservationsRow, error)
 	ListEvidenceAcknowledgements(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceAcknowledgementsRow, error)
+	// Toutes les derogations d'un projet, pour le dossier de preuve.
+	ListEvidenceStageOverrides(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceStageOverridesRow, error)
 	// Dossier de preuve.
 	// Les versions publiees d'un projet, avec leur document : ce que le dossier
 	// de preuve archive.
@@ -1075,6 +1087,8 @@ type Querier interface {
 	// arrete la planification jusqu'a ce qu'un humain relance : on n'insiste pas
 	// sur un site qu'une mise a jour vient de mettre en difficulte.
 	ListSiteUpdatesDue(ctx context.Context, now time.Time) ([]ListSiteUpdatesDueRow, error)
+	// Les derogations d'un projet, les plus recentes d'abord.
+	ListStageOverrides(ctx context.Context, projectID uuid.UUID) ([]ListStageOverridesRow, error)
 	ListSubtasks(ctx context.Context, taskID uuid.UUID) ([]Subtask, error)
 	ListTaskActivity(ctx context.Context, arg ListTaskActivityParams) ([]ListTaskActivityRow, error)
 	ListTaskComments(ctx context.Context, arg ListTaskCommentsParams) ([]ListTaskCommentsRow, error)
@@ -1261,6 +1275,8 @@ type Querier interface {
 	// Verrou du document le temps d'un geste : numeroter une version et la rendre
 	// courante ne se font pas en deux transactions concurrentes.
 	LockProjectDocument(ctx context.Context, id uuid.UUID) (LockProjectDocumentRow, error)
+	// L'etat d'un projet que le passage va changer, verrouille le temps du geste.
+	LockProjectStage(ctx context.Context, id uuid.UUID) (LockProjectStageRow, error)
 	// Une adresse abandonnee pendant la relance ne doit pas etre effacee sans
 	// avoir ete relancee.
 	LockReportUndelivered(ctx context.Context, id uuid.UUID) ([]string, error)
@@ -1619,6 +1635,8 @@ type Querier interface {
 	RgpdClientRecord(ctx context.Context, arg RgpdClientRecordParams) ([]RgpdClientRecordRow, error)
 	// Client : les rapports mensuels de ses projets.
 	RgpdClientReports(ctx context.Context, arg RgpdClientReportsParams) ([]RgpdClientReportsRow, error)
+	// Client : les passages d'etape de ses projets faits malgre un manque.
+	RgpdClientStageOverrides(ctx context.Context, arg RgpdClientStageOverridesParams) ([]RgpdClientStageOverridesRow, error)
 	// Client : les messages de ces tickets. Les notes internes ne sortent que si with_internal est vrai (decision de l'appelant, un seul point : usecase.rgpdIncludeInternalNotes).
 	RgpdClientTicketMessages(ctx context.Context, arg RgpdClientTicketMessagesParams) ([]RgpdClientTicketMessagesRow, error)
 	// Client : les tickets de ses projets.
@@ -1729,6 +1747,10 @@ type Querier interface {
 	// tous les logos jamais deposes.
 	SetSidebarAppLogo(ctx context.Context, arg SetSidebarAppLogoParams) (SetSidebarAppLogoRow, error)
 	SetSiteUpdateToken(ctx context.Context, githubTokenEnc []byte) error
+	// Declare, pour la seule transaction en cours et pour ce seul projet, que le
+	// controle des etapes le laisse passer. A appeler apres l'inscription du
+	// motif.
+	SetStageOverride(ctx context.Context, projectID string) error
 	SetTicketClientVisible(ctx context.Context, id uuid.UUID) error
 	SetUpdateRequestStep(ctx context.Context, arg SetUpdateRequestStepParams) error
 	SetUptimeMonitorStatus(ctx context.Context, arg SetUptimeMonitorStatusParams) error
@@ -1755,6 +1777,13 @@ type Querier interface {
 	SoftDeleteProjectDocument(ctx context.Context, id uuid.UUID) (int64, error)
 	SoftDeleteTask(ctx context.Context, id uuid.UUID) error
 	SoftDeleteTaskComment(ctx context.Context, arg SoftDeleteTaskCommentParams) error
+	// Etapes bloquees : ce qui manque a un projet pour entrer dans une etape, et
+	// les derogations. La regle vit dans project_stage_missing (migration 67) ;
+	// ces requetes la lisent, elles ne la recopient pas.
+	// Ce qui manquerait au projet dans l'etape `stage`, avec les valeurs a venir
+	// du caractere interne et de la reponse sur les donnees personnelles. Vaut
+	// aussi pour un projet pas encore cree : il n'a alors aucun document.
+	StageMissingFor(ctx context.Context, arg StageMissingForParams) ([]string, error)
 	// L'updater prend la demande en attente et la passe en cours, d'un seul
 	// geste : une demande n'est jamais executee deux fois.
 	StartPendingUpdateRequest(ctx context.Context) (AppUpdateRequest, error)

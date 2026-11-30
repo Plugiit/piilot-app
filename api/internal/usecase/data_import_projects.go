@@ -136,12 +136,35 @@ func (projectImporter) importRow(ctx context.Context, q *db.Queries, importID uu
 		return importResult{}, fmt.Errorf("recherche du nom : %w", err)
 	}
 
+	// Un projet historique arrive dans l'etape ou il en est, sans les pieces
+	// que Piilot n'a jamais vues : il passe par une derogation que l'import
+	// ecrit lui-meme, et dont la trace reste sur la fiche du projet.
+	projectID := uuid.New()
+	missing, err := q.StageMissingFor(ctx, db.StageMissingForParams{ProjectID: projectID, Stage: status})
+	if err != nil {
+		return importResult{}, fmt.Errorf("controle de l'etape : %w", err)
+	}
+	if len(missing) > 0 {
+		if err := q.SetStageOverride(ctx, projectID.String()); err != nil {
+			return importResult{}, fmt.Errorf("derogation d'etape : %w", err)
+		}
+	}
+
 	project, err := q.CreateProject(ctx, db.CreateProjectParams{
-		ClientID: client.ID, Name: name, Description: strings.TrimSpace(v["description"]),
+		ID: &projectID, ClientID: client.ID, Name: name, Description: strings.TrimSpace(v["description"]),
 		Status: status, Priority: priority, HoursSold: hoursSold, StartsOn: startsOn, DueOn: dueOn,
 	})
 	if err != nil {
 		return importResult{Label: label}, fmt.Errorf("creation du projet : %w", err)
+	}
+
+	if len(missing) > 0 {
+		if err := q.InsertImportStageOverride(ctx, db.InsertImportStageOverrideParams{
+			ProjectID: project.ID, ToStatus: status, Missing: missing,
+			Reason: fmt.Sprintf("Import CSV n° %s", importID.String()[:8]), ImportID: importID,
+		}); err != nil {
+			return importResult{}, fmt.Errorf("inscription de la derogation : %w", err)
+		}
 	}
 
 	if err := q.UpsertImportKey(ctx, db.UpsertImportKeyParams{

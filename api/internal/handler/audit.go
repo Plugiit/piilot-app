@@ -134,6 +134,10 @@ var auditRules = map[string]auditRule{
 	"GET /api/v1/admin/projects/:id/documents/evidence":          {action: "export.document_evidence", target: "project", param: "id"},
 	"GET /api/v1/client/document-versions/:id/file":              {action: "portal.document_downloaded", target: "document_version", param: "id"},
 	"POST /api/v1/client/document-versions/:id/acknowledgements": {action: "portal.document_acknowledged", target: "document_version", param: "id", fields: []string{"decision"}},
+	// Etapes bloquees : seul un passage force s'ecrit au journal ; la
+	// derogation elle-meme reste aussi sur la fiche du projet.
+	"PATCH /api/v1/admin/projects/:id": {action: "project.stage_override", target: "project", param: "id", fields: []string{"status", "is_internal", "stage_override_reason"}, onlyIf: []string{"stage_override_reason"}},
+	"POST /api/v1/admin/projects":      {action: "project.stage_override", target: "project", fields: []string{"name", "status", "stage_override_reason"}, onlyIf: []string{"stage_override_reason"}},
 	// PV de recette. La recette tacite s'ecrit depuis la tache de fond.
 	"POST /api/v1/admin/acceptance-reports/:id/issue":     {action: "acceptance.issued", target: "acceptance_report", param: "id"},
 	"DELETE /api/v1/admin/acceptance-reports/:id":         {action: "acceptance.draft_deleted", target: "acceptance_report", param: "id"},
