@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
+import { PortalAmendmentList } from '@/features/amendments/portal-list'
 import { portalFileUrl, portalTicketQuery, useAttachToTicket, useReplyTicket } from '@/features/portal/api'
 import { fileSize, PORTAL_TRACKER, portalTicketStatus } from '@/features/portal/format'
 import { StatusPill } from '@/features/projects/ui'
@@ -70,6 +71,15 @@ function ClientTicketPage() {
           </span>
         </div>
       </header>
+
+      {ticket.amendments.length > 0 && (
+        <section aria-labelledby="amendments-title" className="flex flex-col gap-2">
+          <h2 id="amendments-title" className="text-[15px] font-medium text-[#1b1b1b]">
+            Avenant à cette demande
+          </h2>
+          <PortalAmendmentList amendments={ticket.amendments} />
+        </section>
+      )}
 
       <ol className="flex flex-col gap-3">
         <li>
