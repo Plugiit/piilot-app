@@ -46,6 +46,12 @@ services:
       # domaine attribue. La passerelle ne lit pas cette variable.
       SERVICE_URL_APP_8080: ${SERVICE_URL_APP_8080}
       UPSTREAM: server:8080
+      # Plages d'adresses de Cloudflare. Vide : celles que publie Cloudflare,
+      # integrees a l'image. Une requete qui en vient est attribuee au
+      # visiteur nomme par CF-Connecting-IP ; venu d'ailleurs, cet en-tete est
+      # ignore. « off » : il n'est jamais lu. Une liste de plages separees par
+      # des virgules remplace celles de l'image.
+      CLOUDFLARE_IPS: ${CLOUDFLARE_IPS:-}
     depends_on:
       server:
         condition: service_started

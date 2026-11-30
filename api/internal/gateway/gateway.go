@@ -51,6 +51,9 @@ type Config struct {
 	// Hold : temps qu'une requete peut attendre une instance saine avant la
 	// page de maintenance.
 	Hold time.Duration
+	// Cloudflare : plages d'ou l'en-tete CF-Connecting-IP est cru (voir
+	// ClientIP). Vide, il n'est jamais lu.
+	Cloudflare []netip.Prefix
 }
 
 // Path de la sonde propre a la passerelle : elle repond toujours, et dit si
@@ -321,7 +324,10 @@ func (g *Gateway) rewrite(pr *httputil.ProxyRequest) {
 		return fallback
 	}
 
-	pr.Out.Header.Set("X-Forwarded-For", ClientIP(pr.In.RemoteAddr, pr.In.Header.Values("X-Forwarded-For")))
+	pr.Out.Header.Set("X-Forwarded-For", ClientIP(pr.In, g.cfg.Cloudflare))
+	// Traduit dans X-Forwarded-For quand il venait de Cloudflare, forge
+	// sinon : l'application n'a de toute facon pas a le lire.
+	pr.Out.Header.Del(cfConnectingIP)
 	pr.Out.Header.Set("X-Forwarded-Host", header("X-Forwarded-Host", pr.In.Host))
 	proto := "http"
 	if pr.In.TLS != nil {
@@ -330,13 +336,40 @@ func (g *Gateway) rewrite(pr *httputil.ProxyRequest) {
 	pr.Out.Header.Set("X-Forwarded-Proto", header("X-Forwarded-Proto", proto))
 }
 
-// ClientIP rend l'adresse de l'appelant.
+// cfConnectingIP porte l'adresse du visiteur, ecrite par Cloudflare.
+const cfConnectingIP = "CF-Connecting-IP"
+
+// ClientIP rend l'adresse de l'appelant d'une requete recue par la passerelle.
 //
 // On remonte la chaine depuis la connexion : tant que l'adresse est privee,
 // c'est un proxy de l'installation (Traefik, nginx…), et l'on passe a celle
 // qu'il a recue. La premiere adresse publique est l'appelant. Ce qui precede
 // dans X-Forwarded-For a pu etre ecrit par lui : on ne le lit pas.
-func ClientIP(remoteAddr string, forwarded []string) string {
+//
+// Sauf quand cette adresse est dans les plages de Cloudflare : c'est alors
+// Cloudflare qui a appele, pour le compte du visiteur, et l'adresse de
+// celui-ci est dans CF-Connecting-IP. Cloudflare ecrit cet en-tete lui-meme,
+// par-dessus ce qu'enverrait le visiteur. C'est plus sur que de remonter
+// X-Forwarded-For au-dela de Cloudflare : un proxy qui ne lui fait pas
+// confiance — Traefik dans sa configuration par defaut — efface celui que
+// Cloudflare envoie, et n'y laisse que l'adresse de Cloudflare. Venu de
+// n'importe qui d'autre, l'en-tete est ignore : il serait forge.
+func ClientIP(r *http.Request, cloudflare []netip.Prefix) string {
+	hop := firstPublicHop(r.RemoteAddr, r.Header.Values("X-Forwarded-For"))
+	if !inRanges(hop, cloudflare) {
+		return hop
+	}
+
+	visitor, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get(cfConnectingIP)))
+	if err != nil {
+		return hop
+	}
+	return visitor.Unmap().WithZone("").String()
+}
+
+// firstPublicHop remonte la chaine depuis la connexion et rend la premiere
+// adresse publique, ou la derniere atteinte quand la chaine s'arrete avant.
+func firstPublicHop(remoteAddr string, forwarded []string) string {
 	chain := []string{}
 	for _, value := range forwarded {
 		for _, part := range strings.Split(value, ",") {
