@@ -448,7 +448,7 @@ export interface paths {
         put?: never;
         /**
          * Creer un projet
-         * @description Cree le projet, son client s'il est designe par un nom inconnu, et son equipe, dans une seule transaction. Exige projects.write.
+         * @description Cree le projet, son client s'il est designe par un nom inconnu, et son equipe, dans une seule transaction. Exige projects.write. Un projet client n'entre en production qu'avec son devis et son cahier des charges acceptes, la question des donnees personnelles tranchee (et le DPA accepte s'il y en a), et en livre ou hebergement qu'avec, en plus, son dernier PV clos : sinon 409 STAGE_BLOCKED, sauf derogation motivee (stage_override_reason, documents.manage).
          */
         post: operations["createAdminProject"];
         delete?: never;
@@ -518,7 +518,10 @@ export interface paths {
         delete: operations["deleteAdminProject"];
         options?: never;
         head?: never;
-        /** Modifier un projet */
+        /**
+         * Modifier un projet
+         * @description Un projet client n'entre en production qu'avec son devis et son cahier des charges acceptes, la question des donnees personnelles tranchee (et le DPA accepte s'il y en a), et en livre ou hebergement qu'avec, en plus, son dernier PV clos : sinon 409 STAGE_BLOCKED, sauf derogation motivee (stage_override_reason, documents.manage).
+         */
         patch: operations["updateAdminProject"];
         trace?: never;
     };
@@ -5038,6 +5041,8 @@ export interface components {
             missing_statistics: boolean;
             /** @description Documents qui attendent la lecture ou l'acceptation du client. */
             client_actions_pending: number;
+            /** @description Le projet traite-t-il des donnees personnelles ? Nul : la question n'a pas ete posee, et l'entree en production l'exige. */
+            personal_data: boolean | null;
         };
         /** @description Projet etoile, tel que la barre laterale le montre : de quoi faire un lien et poser une pastille, rien de plus. */
         ProjectShortcut: {
@@ -5328,6 +5333,10 @@ export interface components {
             template_id?: string | null;
             /** @description Depot Git : https://github.com/org/depot, git@gitlab.agence.fr:groupe/depot.git… Normalise a l'enregistrement. */
             repo_url?: string;
+            /** @description Le projet traite-t-il des donnees personnelles ? Une reponse donnee ne s'efface pas. */
+            personal_data?: boolean;
+            /** @description Passer dans une etape gardee malgre ce qui manque : motif d'au moins 10 caracteres, permission documents.manage. Le passage et ce qui manquait sont inscrits sur la fiche du projet et au journal. */
+            stage_override_reason?: string;
         };
         /** @description Mise a jour partielle. Une cle absente laisse la valeur en place ; une cle presente a null efface la date. */
         UpdateProjectRequest: {
@@ -5367,6 +5376,10 @@ export interface components {
             is_internal?: boolean;
             /** @description Depot Git : https://github.com/org/depot, git@gitlab.agence.fr:groupe/depot.git… Normalise a l'enregistrement. */
             repo_url?: string;
+            /** @description Le projet traite-t-il des donnees personnelles ? Une reponse donnee ne s'efface pas. */
+            personal_data?: boolean;
+            /** @description Passer dans une etape gardee malgre ce qui manque : motif d'au moins 10 caracteres, permission documents.manage. Le passage et ce qui manquait sont inscrits sur la fiche du projet et au journal. */
+            stage_override_reason?: string;
         };
         /** @description Remplace l'ensemble : les identifiants absents sont retires. */
         MembersRequest: {
@@ -8632,6 +8645,7 @@ export interface components {
             is_internal: boolean;
             /** @description Les vingt derniers PV de recette, brouillons compris. */
             acceptance_reports: components["schemas"]["AcceptanceReportSummary"][];
+            stage: components["schemas"]["ProjectStage"];
         };
         /** @description Accuse du client, tel que l'agence le lit. Il porte tout ce qui fait la preuve. */
         DocumentAcknowledgement: {
@@ -9046,6 +9060,36 @@ export interface components {
             sha256: string;
             /** @description La phrase affichee pour cette reponse. Une phrase qui n'est plus celle que le serveur compose rend 409 VERSION_CHANGED. */
             statement: string;
+        };
+        /**
+         * @description Ce qui manque pour une etape : devis ou cahier des charges acceptes, reponse sur les donnees personnelles, DPA accepte, dernier PV clos.
+         * @enum {string}
+         */
+        StageMissing: "devis" | "cahier_des_charges" | "donnees_personnelles" | "dpa" | "pv_recette";
+        /** @description Un passage d'etape fait malgre un manque, avec son motif. */
+        StageOverride: {
+            /** Format: uuid */
+            id: string;
+            /** @description Vide a la creation du projet. */
+            from_status: string;
+            to_status: string;
+            missing: components["schemas"]["StageMissing"][];
+            reason: string;
+            /** @description Adresse figee de qui a passe outre. */
+            by: string;
+            /** Format: date-time */
+            at: string;
+        };
+        /** @description Ou en est un projet face aux etapes gardees. */
+        ProjectStage: {
+            status: string;
+            is_internal: boolean;
+            /** @description Nul : la question n'a pas ete posee. */
+            personal_data: boolean | null;
+            missing_production: components["schemas"]["StageMissing"][];
+            /** @description Pour livre et hebergement. */
+            missing_delivery: components["schemas"]["StageMissing"][];
+            overrides: components["schemas"]["StageOverride"][];
         };
     };
     responses: {
@@ -9823,6 +9867,15 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            /** @description STAGE_BLOCKED (details.status, details.missing) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             422: components["responses"]["ValidationFailed"];
         };
     };
@@ -9952,7 +10005,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description PROJECT_CLIENT_LOCKED : le projet porte des documents publies, il ne change plus de client */
+            /** @description STAGE_BLOCKED (details.status, details.missing : codes de StageMissing), ou PROJECT_CLIENT_LOCKED */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -21,6 +21,7 @@ import {
   useUploadProjectLogo,
 } from '@/features/projects/api'
 import { PRIORITY_TONE } from '@/features/projects/format'
+import { useStageGate } from '@/features/projects/stage'
 import { ProjectLogo } from '@/features/projects/ui'
 import { ServicesPicker } from '@/features/services/tag'
 import { HttpError } from '@/lib/api'
@@ -51,6 +52,9 @@ const schema = z.object({
   // quelle.
   service_ids: z.array(z.string()),
   is_internal: z.boolean(),
+  // Vide : la question n'a pas ete posee. L'entree en production l'exige ;
+  // une reponse donnee ne s'efface plus.
+  personal_data: z.enum(['oui', 'non', '']),
   figma_url: lien,
   prod_url: lien,
   preprod_url: lien,
@@ -276,6 +280,7 @@ function GeneralPage() {
 
 function GeneralForm({ project }: { project: ProjectDetail }) {
   const update = useUpdateProject(project.id)
+  const gate = useStageGate(project.id)
 
   const form = useForm<Values>({
     resolver: zodResolver(schema),
@@ -285,6 +290,7 @@ function GeneralForm({ project }: { project: ProjectDetail }) {
       priority: project.priority,
       service_ids: project.services.map((service) => service.id),
       is_internal: project.is_internal,
+      personal_data: project.personal_data === null ? '' : project.personal_data ? 'oui' : 'non',
       figma_url: project.figma_url,
       prod_url: project.prod_url,
       preprod_url: project.preprod_url,
@@ -295,13 +301,25 @@ function GeneralForm({ project }: { project: ProjectDetail }) {
   const errors = form.formState.errors
 
   function onSubmit(values: Values) {
-    update.mutate(values, {
-      onSuccess: () => {
-        toast.success('Paramètres enregistrés')
-        form.reset(values)
+    const { personal_data, ...rest } = values
+    const body = { ...rest, ...(personal_data === '' ? {} : { personal_data: personal_data === 'oui' }) }
+    const saved = () => {
+      toast.success('Paramètres enregistrés')
+      form.reset(values)
+    }
+    update.mutate(body, {
+      onSuccess: saved,
+      onError: (error) => {
+        // Redevenir un projet client dans une etape gardee passe le controle
+        // des etapes, comme une entree dans cette etape.
+        const retry = async (reason: string) => {
+          await update.mutateAsync({ ...body, stage_override_reason: reason })
+          saved()
+        }
+        if (!gate.intercept(error, retry)) {
+          toast.error(error instanceof HttpError ? error.message : 'Enregistrement impossible')
+        }
       },
-      onError: (error) =>
-        toast.error(error instanceof HttpError ? error.message : 'Enregistrement impossible'),
     })
   }
 
@@ -358,6 +376,26 @@ function GeneralForm({ project }: { project: ProjectDetail }) {
         </Field>
       </Card>
 
+      <Card title="Données personnelles">
+        <Field
+          label="Le projet traite-t-il des données personnelles ?"
+          hint={
+            project.personal_data === null
+              ? 'La réponse est exigée pour entrer en production. Oui : l’accord de sous-traitance (DPA) accepté par le client le sera aussi.'
+              : 'Oui : l’accord de sous-traitance (DPA) accepté par le client est exigé pour entrer en production.'
+          }
+        >
+          <Choices
+            value={form.watch('personal_data')}
+            options={[
+              { value: 'oui', label: 'Oui' },
+              { value: 'non', label: 'Non' },
+            ]}
+            onChange={(value) => form.setValue('personal_data', value, { shouldDirty: true })}
+          />
+        </Field>
+      </Card>
+
       <Card title="Documents et liens">
         <Documents project={project} />
 
@@ -395,6 +433,7 @@ function GeneralForm({ project }: { project: ProjectDetail }) {
         pending={update.isPending}
         onCancel={() => form.reset()}
       />
+      {gate.dialog}
     </form>
   )
 }

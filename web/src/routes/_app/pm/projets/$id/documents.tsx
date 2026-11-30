@@ -9,6 +9,7 @@ import { AcceptanceReportList } from '@/features/acceptance/report-list'
 import { evidenceUrl, projectDocumentsQuery } from '@/features/documents/api'
 import { DocumentPanel } from '@/features/documents/document-panel'
 import { DOCUMENT_KIND, DOCUMENT_STATUS, EXPECTS_LABEL } from '@/features/documents/format'
+import { StageSummary } from '@/features/projects/stage'
 import { StatusPill } from '@/features/projects/ui'
 import { formatDateTime } from '@/features/tickets/format'
 import { HttpError } from '@/lib/api'
@@ -115,6 +116,8 @@ function ProjectDocumentsPage() {
           </div>
         </div>
       )}
+
+      {data !== undefined && <StageSummary projectId={id} stage={data.stage} />}
 
       {data !== undefined && (
         <AcceptanceReportList
