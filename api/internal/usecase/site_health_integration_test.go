@@ -219,9 +219,9 @@ func TestLeClientVoitLaSanteDeSonSite(t *testing.T) {
 	if band, err := svc.PortalUptime(ctx, client.userID); err != nil || len(band) != 0 {
 		t.Errorf("projet interne dans le bandeau : %+v, %v", band, err)
 	}
-	if _, err := pool.Exec(ctx, `UPDATE projects SET is_internal = false WHERE id = $1`, client.projectID); err != nil {
-		t.Fatal(err)
-	}
+	// Redevenir client en production passe le controle des etapes, comme une
+	// entree en production.
+	gated(t, pool, client.projectID, `UPDATE projects SET is_internal = false WHERE id = $1`, client.projectID)
 
 	// Un autre client ne voit rien ; un projet sans site, rien non plus ; ni
 	// personne quand le module est coupe.

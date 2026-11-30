@@ -136,14 +136,9 @@ func (e *importEnv) newUser(t *testing.T, tag, role string) string {
 func (e *importEnv) newProject(t *testing.T, client db.Client, suffix string) db.Project {
 	t.Helper()
 
-	p, err := e.q.CreateProject(context.Background(), db.CreateProjectParams{
+	return gatedProject(t, e.pool, db.CreateProjectParams{
 		ClientID: client.ID, Name: e.name(suffix), Status: "production", Priority: "medium",
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return p
 }
 
 func expectReasons(t *testing.T, rows map[int]usecase.ImportRowItem, want map[int][2]string) {
@@ -354,6 +349,22 @@ func TestImportProjects(t *testing.T) {
 	boutique, err := e.q.GetProjectByClientAndName(ctx, db.GetProjectByClientAndNameParams{ClientID: a.ID, Name: e.name("Boutique")})
 	if err != nil || boutique.Status != "attente" || boutique.Priority != "medium" {
 		t.Fatalf("boutique : %+v (%v)", boutique, err)
+	}
+
+	// Un projet historique entre en production par une derogation que
+	// l'import ecrit lui-meme ; un projet en attente n'en a pas besoin.
+	var reason, from string
+	var missing []string
+	if err := e.pool.QueryRow(ctx,
+		`SELECT reason, from_status, missing FROM project_stage_overrides WHERE project_id = $1`, refonte.ID,
+	).Scan(&reason, &from, &missing); err != nil {
+		t.Fatalf("derogation de l'import : %v", err)
+	}
+	if !strings.HasPrefix(reason, "Import CSV n° ") || from != "" || len(missing) == 0 {
+		t.Errorf("derogation de l'import : motif %q, depuis %q, manques %v", reason, from, missing)
+	}
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM project_stage_overrides WHERE project_id = $1`, boutique.ID).Scan(&n); err != nil || n != 0 {
+		t.Errorf("derogation d'un projet en attente : %d (%v)", n, err)
 	}
 
 	// Rejeu.

@@ -213,11 +213,9 @@ func TestUnContactSansCompteEtLeTri(t *testing.T) {
 	}
 
 	// Un second projet actif : l'e-mail suivant attend qu'on choisisse.
-	var second uuid.UUID
-	if err := pool.QueryRow(ctx, `INSERT INTO projects (client_id, name, status) VALUES ($1, $2, 'hebergement') RETURNING id`,
-		clientID, "Hébergement "+uuid.NewString()[:6]).Scan(&second); err != nil {
-		t.Fatal(err)
-	}
+	second := uuid.New()
+	gated(t, pool, second, `INSERT INTO projects (id, client_id, name, status) VALUES ($1, $2, $3, 'hebergement')`,
+		second, clientID, "Hébergement "+uuid.NewString()[:6])
 	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `DELETE FROM projects WHERE id = $1`, second) })
 	deliver(t, inbound, mailin.Draft{From: mailin.Address{Address: contact}, Subject: "Certificat", Text: "Le certificat expire."})
 	status, reason, _ := inboundOutcome(t, pool, contact)

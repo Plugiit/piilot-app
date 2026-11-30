@@ -38,6 +38,7 @@ type ProjectEvidence struct {
 	reports      []db.ListEvidenceAcceptanceReportsRow
 	reminders    []db.ListEvidenceAcceptanceRemindersRow
 	reservations []db.ListEvidenceAcceptanceReservationsRow
+	overrides    []db.ListEvidenceStageOverridesRow
 }
 
 // Filename est le nom propose au telechargement.
@@ -76,10 +77,15 @@ func (s *DocumentService) Evidence(ctx context.Context, projectID uuid.UUID) (Pr
 		return ProjectEvidence{}, fmt.Errorf("lecture des reserves : %w", err)
 	}
 
+	overrides, err := s.q.ListEvidenceStageOverrides(ctx, projectID)
+	if err != nil {
+		return ProjectEvidence{}, fmt.Errorf("lecture des derogations : %w", err)
+	}
+
 	return ProjectEvidence{
 		ProjectID: projectID, ProjectName: project.Name, ClientName: project.ClientName,
 		GeneratedAt: s.now(), versions: versions, acks: acks,
-		reports: reports, reminders: reminders, reservations: reservations,
+		reports: reports, reminders: reminders, reservations: reservations, overrides: overrides,
 	}, nil
 }
 
@@ -175,6 +181,8 @@ compte connecté.
   l'émission, puis chaque relance), avec leurs destinataires.
 - acceptance_reservations.json : les réserves du client et le ticket qui
   les a traitées.
+- stage_overrides.json : les passages d'étape faits malgré une pièce
+  manquante, avec leur motif et leur auteur.
 
 Vérifier un fichier : son empreinte SHA-256 doit être celle du manifeste et de
 l'accusé. Par exemple, sous macOS ou Linux :
@@ -276,6 +284,16 @@ func (s *DocumentService) WriteEvidence(w io.Writer, ev ProjectEvidence) error {
 		return err
 	}
 	if err := writeEvidenceJSON(zw, "acceptance_reservations.json", reservations, ev.GeneratedAt); err != nil {
+		return err
+	}
+	overrides := make([]StageOverride, 0, len(ev.overrides))
+	for _, o := range ev.overrides {
+		overrides = append(overrides, StageOverride{
+			ID: o.ID, FromStatus: o.FromStatus, ToStatus: o.ToStatus, Missing: o.Missing,
+			Reason: o.Reason, By: o.CreatedByEmail, At: o.CreatedAt,
+		})
+	}
+	if err := writeEvidenceJSON(zw, "stage_overrides.json", overrides, ev.GeneratedAt); err != nil {
 		return err
 	}
 	readme, err := zw.CreateHeader(&zip.FileHeader{Name: "LISEZMOI.txt", Method: zip.Deflate, Modified: ev.GeneratedAt})

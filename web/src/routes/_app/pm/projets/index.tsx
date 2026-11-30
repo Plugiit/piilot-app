@@ -58,6 +58,7 @@ import {
   tintOf,
   tracksSchedule,
 } from '@/features/projects/format'
+import { useStageGate } from '@/features/projects/stage'
 import { ProjectLogo } from '@/features/projects/ui'
 import { HttpError } from '@/lib/api'
 import { can, sessionQuery } from '@/lib/auth'
@@ -255,127 +256,139 @@ function RowActions({ project }: { project: Project }) {
 
   const favorite = useToggleFavorite(project.id)
   const update = useUpdateProject(project.id)
+  // Un passage d'etape refuse ouvre la liste de ce qui manque.
+  const gate = useStageGate(project.id)
 
   function changeStatus(status: ProjectStatus) {
     update.mutate(
       { status },
       {
         onSuccess: () => toast.success(`« ${project.name} » passe en ${STATUS[status].label}`),
-        onError: (error) =>
-          toast.error(error instanceof HttpError ? error.message : 'Changement impossible'),
+        onError: (error) => {
+          const retry = async (reason: string) => {
+            await update.mutateAsync({ status, stage_override_reason: reason })
+            toast.success(`« ${project.name} » passe en ${STATUS[status].label}`)
+          }
+          if (!gate.intercept(error, retry)) {
+            toast.error(error instanceof HttpError ? error.message : 'Changement impossible')
+          }
+        },
       },
     )
   }
 
   return (
-    <DropdownMenu onOpenChange={(open) => !open && setHovered(null)}>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label={`Actions sur ${project.name}`}>
-          <HugeiconsIcon icon={MoreHorizontalIcon} size={16} strokeWidth={1.6} />
-        </Button>
-      </DropdownMenuTrigger>
+    <>
+      <DropdownMenu onOpenChange={(open) => !open && setHovered(null)}>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon-sm" aria-label={`Actions sur ${project.name}`}>
+            <HugeiconsIcon icon={MoreHorizontalIcon} size={16} strokeWidth={1.6} />
+          </Button>
+        </DropdownMenuTrigger>
 
-      <DropdownMenuContent
-        align="end"
-        className="min-w-[210px]"
-        onPointerLeave={() => setHovered(null)}
-      >
-        <ActionItem
-          id="open"
-          icon={FolderOpenIcon}
-          label="Ouvrir le projet"
-          onSelect={() => void navigate({ to: '/pm/projets/$id', params: { id: project.id } })}
-          layoutId={layoutId}
-          hovered={hovered}
-          onHover={setHovered}
-          transition={transition}
-        />
+        <DropdownMenuContent
+          align="end"
+          className="min-w-[210px]"
+          onPointerLeave={() => setHovered(null)}
+        >
+          <ActionItem
+            id="open"
+            icon={FolderOpenIcon}
+            label="Ouvrir le projet"
+            onSelect={() => void navigate({ to: '/pm/projets/$id', params: { id: project.id } })}
+            layoutId={layoutId}
+            hovered={hovered}
+            onHover={setHovered}
+            transition={transition}
+          />
 
-        {/* L'etoile de la fiche, a portee de la liste : c'est elle qui decide
-            de l'ordre de cette page et des raccourcis de la barre laterale,
-            et devoir ouvrir un projet pour l'y ranger est un detour. */}
-        <ActionItem
-          id="favorite"
-          icon={StarIcon}
-          label={project.is_favorite ? 'Retirer des favoris' : 'Mettre en favori'}
-          onSelect={() => favorite.mutate(!project.is_favorite)}
-          layoutId={layoutId}
-          hovered={hovered}
-          onHover={setHovered}
-          transition={transition}
-        />
+          {/* L'etoile de la fiche, a portee de la liste : c'est elle qui decide
+              de l'ordre de cette page et des raccourcis de la barre laterale,
+              et devoir ouvrir un projet pour l'y ranger est un detour. */}
+          <ActionItem
+            id="favorite"
+            icon={StarIcon}
+            label={project.is_favorite ? 'Retirer des favoris' : 'Mettre en favori'}
+            onSelect={() => favorite.mutate(!project.is_favorite)}
+            layoutId={layoutId}
+            hovered={hovered}
+            onHover={setHovered}
+            transition={transition}
+          />
 
-        <DropdownMenuSeparator />
+          <DropdownMenuSeparator />
 
-        {/* Changer l'etat. Le statut en sous-menu plutot qu'en boite de
-            dialogue : quatre valeurs exclusives ne meritent pas un ecran. */}
-        <DropdownMenuSub>
-          <DropdownMenuSubTrigger
-            onPointerEnter={() => setHovered('status')}
-            onFocus={() => setHovered('status')}
-            className="relative text-[13px] text-[#111] focus:bg-transparent data-open:bg-transparent"
-          >
-            {hovered === 'status' && (
-              <HoverBackdrop layoutId={layoutId} transition={transition} />
-            )}
+          {/* Changer l'etat. Le statut en sous-menu plutot qu'en boite de
+              dialogue : quatre valeurs exclusives ne meritent pas un ecran. */}
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger
+              onPointerEnter={() => setHovered('status')}
+              onFocus={() => setHovered('status')}
+              className="relative text-[13px] text-[#111] focus:bg-transparent data-open:bg-transparent"
+            >
+              {hovered === 'status' && (
+                <HoverBackdrop layoutId={layoutId} transition={transition} />
+              )}
 
-            <span className="relative z-10 flex w-full items-center gap-2">
-              <HugeiconsIcon
-                icon={Exchange01Icon}
-                size={16}
-                strokeWidth={1.6}
-                className="text-[#64748b]"
-              />
-              Changer le statut
-            </span>
-          </DropdownMenuSubTrigger>
+              <span className="relative z-10 flex w-full items-center gap-2">
+                <HugeiconsIcon
+                  icon={Exchange01Icon}
+                  size={16}
+                  strokeWidth={1.6}
+                  className="text-[#64748b]"
+                />
+                Changer le statut
+              </span>
+            </DropdownMenuSubTrigger>
 
-          <DropdownMenuSubContent
-            className="min-w-[170px]"
-            onPointerLeave={() => setSubHovered(null)}
-          >
-            {STATUS_ORDER.map((status) => (
-              <DropdownMenuItem
-                key={status}
-                disabled={status === project.status || update.isPending}
-                onSelect={() => changeStatus(status)}
-                onPointerEnter={() => setSubHovered(status)}
-                onFocus={() => setSubHovered(status)}
-                className="relative text-[13px] text-[#111] focus:bg-transparent"
-              >
-                {subHovered === status && (
-                  <HoverBackdrop layoutId={subLayoutId} transition={transition} />
-                )}
+            <DropdownMenuSubContent
+              className="min-w-[170px]"
+              onPointerLeave={() => setSubHovered(null)}
+            >
+              {STATUS_ORDER.map((status) => (
+                <DropdownMenuItem
+                  key={status}
+                  disabled={status === project.status || update.isPending}
+                  onSelect={() => changeStatus(status)}
+                  onPointerEnter={() => setSubHovered(status)}
+                  onFocus={() => setSubHovered(status)}
+                  className="relative text-[13px] text-[#111] focus:bg-transparent"
+                >
+                  {subHovered === status && (
+                    <HoverBackdrop layoutId={subLayoutId} transition={transition} />
+                  )}
 
-                <span className="relative z-10 flex w-full items-center gap-2">
-                  <span
-                    aria-hidden
-                    className="size-1.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: STATUS[status].color }}
-                  />
-                  {STATUS[status].label}
-                </span>
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuSubContent>
-        </DropdownMenuSub>
+                  <span className="relative z-10 flex w-full items-center gap-2">
+                    <span
+                      aria-hidden
+                      className="size-1.5 shrink-0 rounded-full"
+                      style={{ backgroundColor: STATUS[status].color }}
+                    />
+                    {STATUS[status].label}
+                  </span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
 
-        <DropdownMenuSeparator />
+          <DropdownMenuSeparator />
 
-        <ActionItem
-          id="settings"
-          icon={Settings02Icon}
-          label="Paramètres du projet"
-          onSelect={() =>
-            void navigate({ to: '/pm/projets/$id/parametres', params: { id: project.id } })
-          }
-          layoutId={layoutId}
-          hovered={hovered}
-          onHover={setHovered}
-          transition={transition}
-        />
-      </DropdownMenuContent>
-    </DropdownMenu>
+          <ActionItem
+            id="settings"
+            icon={Settings02Icon}
+            label="Paramètres du projet"
+            onSelect={() =>
+              void navigate({ to: '/pm/projets/$id/parametres', params: { id: project.id } })
+            }
+            layoutId={layoutId}
+            hovered={hovered}
+            onHover={setHovered}
+            transition={transition}
+          />
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {gate.dialog}
+    </>
   )
 }
 

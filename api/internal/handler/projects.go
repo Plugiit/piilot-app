@@ -76,6 +76,10 @@ type createProjectRequest struct {
 	TeamIDs     []string `json:"team_ids"`
 	ServiceIDs  []string `json:"service_ids"`
 	TemplateID  *string  `json:"template_id"`
+	// Le projet traite-t-il des donnees personnelles ?
+	PersonalData *bool `json:"personal_data"`
+	// Creer le projet dans une etape gardee malgre ce qui manque.
+	StageOverrideReason string `json:"stage_override_reason"`
 }
 
 // updateProjectRequest est le corps de PATCH /admin/projects/:id.
@@ -96,9 +100,13 @@ type updateProjectRequest struct {
 	Progress    *int     `json:"progress"`
 	HoursSold   *float64 `json:"hours_sold"`
 	IsInternal  *bool    `json:"is_internal"`
-	StartsOn    *string  `json:"starts_on"`
-	DueOn       *string  `json:"due_on"`
-	ServiceIDs  []string `json:"service_ids"`
+	// Reponse sur les donnees personnelles, et motif d'un passage d'etape
+	// malgre ce qui manque.
+	PersonalData        *bool    `json:"personal_data"`
+	StageOverrideReason *string  `json:"stage_override_reason"`
+	StartsOn            *string  `json:"starts_on"`
+	DueOn               *string  `json:"due_on"`
+	ServiceIDs          []string `json:"service_ids"`
 }
 
 type setTeamRequest struct {
@@ -235,7 +243,17 @@ func (h *Projects) Create(c fiber.Ctx) error {
 		Progress:    req.Progress,
 		HoursSold:   req.HoursSold,
 		CreatedBy:   actor,
+
+		PersonalData:        req.PersonalData,
+		StageOverrideReason: req.StageOverrideReason,
 	}
+	// Passer outre une etape est reserve a documents.manage ; l'usecase le
+	// refuse sans elle, apres avoir lu le motif.
+	canOverride, err := middleware.Can(c, "documents.manage")
+	if err != nil {
+		return err
+	}
+	in.CanOverrideStage = canOverride
 
 	if req.ClientID != nil && strings.TrimSpace(*req.ClientID) != "" {
 		id, err := uuid.Parse(*req.ClientID)
@@ -314,6 +332,12 @@ func (h *Projects) Update(c fiber.Ctx) error {
 		Progress:    req.Progress,
 		HoursSold:   req.HoursSold,
 		IsInternal:  req.IsInternal,
+
+		PersonalData:        req.PersonalData,
+		StageOverrideReason: req.StageOverrideReason,
+	}
+	if in.CanOverrideStage, err = middleware.Can(c, "documents.manage"); err != nil {
+		return err
 	}
 
 	if req.ClientID != nil {

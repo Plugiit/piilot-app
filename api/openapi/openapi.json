@@ -1158,7 +1158,7 @@
           "admin"
         ],
         "summary": "Creer un projet",
-        "description": "Cree le projet, son client s'il est designe par un nom inconnu, et son equipe, dans une seule transaction. Exige projects.write.",
+        "description": "Cree le projet, son client s'il est designe par un nom inconnu, et son equipe, dans une seule transaction. Exige projects.write. Un projet client n'entre en production qu'avec son devis et son cahier des charges acceptes, la question des donnees personnelles tranchee (et le DPA accepte s'il y en a), et en livre ou hebergement qu'avec, en plus, son dernier PV clos : sinon 409 STAGE_BLOCKED, sauf derogation motivee (stage_override_reason, documents.manage).",
         "operationId": "createAdminProject",
         "security": [
           {
@@ -1194,6 +1194,16 @@
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
+          },
+          "409": {
+            "description": "STAGE_BLOCKED (details.status, details.missing)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -1383,7 +1393,7 @@
             "$ref": "#/components/responses/ValidationFailed"
           },
           "409": {
-            "description": "PROJECT_CLIENT_LOCKED : le projet porte des documents publies, il ne change plus de client",
+            "description": "STAGE_BLOCKED (details.status, details.missing : codes de StageMissing), ou PROJECT_CLIENT_LOCKED",
             "content": {
               "application/json": {
                 "schema": {
@@ -1392,7 +1402,8 @@
               }
             }
           }
-        }
+        },
+        "description": " Un projet client n'entre en production qu'avec son devis et son cahier des charges acceptes, la question des donnees personnelles tranchee (et le DPA accepte s'il y en a), et en livre ou hebergement qu'avec, en plus, son dernier PV clos : sinon 409 STAGE_BLOCKED, sauf derogation motivee (stage_override_reason, documents.manage)."
       },
       "delete": {
         "tags": [
@@ -16286,7 +16297,8 @@
           "logo_url",
           "repo_url",
           "missing_statistics",
-          "client_actions_pending"
+          "client_actions_pending",
+          "personal_data"
         ],
         "properties": {
           "id": {
@@ -16443,6 +16455,11 @@
           "client_actions_pending": {
             "type": "integer",
             "description": "Documents qui attendent la lecture ou l'acceptation du client."
+          },
+          "personal_data": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "Le projet traite-t-il des donnees personnelles ? Nul : la question n'a pas ete posee, et l'entree en production l'exige."
           }
         }
       },
@@ -17305,6 +17322,14 @@
           "repo_url": {
             "type": "string",
             "description": "Depot Git : https://github.com/org/depot, git@gitlab.agence.fr:groupe/depot.git… Normalise a l'enregistrement."
+          },
+          "personal_data": {
+            "type": "boolean",
+            "description": "Le projet traite-t-il des donnees personnelles ? Une reponse donnee ne s'efface pas."
+          },
+          "stage_override_reason": {
+            "type": "string",
+            "description": "Passer dans une etape gardee malgre ce qui manque : motif d'au moins 10 caracteres, permission documents.manage. Le passage et ce qui manquait sont inscrits sur la fiche du projet et au journal."
           }
         }
       },
@@ -17395,6 +17420,14 @@
           "repo_url": {
             "type": "string",
             "description": "Depot Git : https://github.com/org/depot, git@gitlab.agence.fr:groupe/depot.git… Normalise a l'enregistrement."
+          },
+          "personal_data": {
+            "type": "boolean",
+            "description": "Le projet traite-t-il des donnees personnelles ? Une reponse donnee ne s'efface pas."
+          },
+          "stage_override_reason": {
+            "type": "string",
+            "description": "Passer dans une etape gardee malgre ce qui manque : motif d'au moins 10 caracteres, permission documents.manage. Le passage et ce qui manquait sont inscrits sur la fiche du projet et au journal."
           }
         }
       },
@@ -28636,6 +28669,9 @@
               "$ref": "#/components/schemas/AcceptanceReportSummary"
             },
             "description": "Les vingt derniers PV de recette, brouillons compris."
+          },
+          "stage": {
+            "$ref": "#/components/schemas/ProjectStage"
           }
         },
         "required": [
@@ -28645,7 +28681,8 @@
           "page_size",
           "client_actions_pending",
           "is_internal",
-          "acceptance_reports"
+          "acceptance_reports",
+          "stage"
         ]
       },
       "DocumentAcknowledgement": {
@@ -29953,6 +29990,104 @@
             "description": "La phrase affichee pour cette reponse. Une phrase qui n'est plus celle que le serveur compose rend 409 VERSION_CHANGED."
           }
         }
+      },
+      "StageMissing": {
+        "type": "string",
+        "enum": [
+          "devis",
+          "cahier_des_charges",
+          "donnees_personnelles",
+          "dpa",
+          "pv_recette"
+        ],
+        "description": "Ce qui manque pour une etape : devis ou cahier des charges acceptes, reponse sur les donnees personnelles, DPA accepte, dernier PV clos."
+      },
+      "StageOverride": {
+        "type": "object",
+        "description": "Un passage d'etape fait malgre un manque, avec son motif.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "from_status": {
+            "type": "string",
+            "description": "Vide a la creation du projet."
+          },
+          "to_status": {
+            "type": "string"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StageMissing"
+            }
+          },
+          "reason": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string",
+            "description": "Adresse figee de qui a passe outre."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "from_status",
+          "to_status",
+          "missing",
+          "reason",
+          "by",
+          "at"
+        ]
+      },
+      "ProjectStage": {
+        "type": "object",
+        "description": "Ou en est un projet face aux etapes gardees.",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "is_internal": {
+            "type": "boolean"
+          },
+          "personal_data": {
+            "type": "boolean",
+            "nullable": true,
+            "description": "Nul : la question n'a pas ete posee."
+          },
+          "missing_production": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StageMissing"
+            }
+          },
+          "missing_delivery": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StageMissing"
+            },
+            "description": "Pour livre et hebergement."
+          },
+          "overrides": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StageOverride"
+            }
+          }
+        },
+        "required": [
+          "status",
+          "is_internal",
+          "personal_data",
+          "missing_production",
+          "missing_delivery",
+          "overrides"
+        ]
       }
     }
   }

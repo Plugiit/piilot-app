@@ -106,6 +106,10 @@ export interface CreateProjectValues {
   service_ids?: string[]
   /** Modele dont le projet recoit les jalons, les taches et les services. */
   template_id?: string | null
+  /** Le projet traite-t-il des donnees personnelles ? */
+  personal_data?: boolean
+  /** Creer le projet dans une etape gardee malgre ce qui manque (documents.manage). */
+  stage_override_reason?: string
 }
 
 /**
@@ -146,6 +150,10 @@ export interface UpdateProjectValues {
   preprod_url?: string
   /** Liste entiere des services ; absente pour ne rien changer. */
   service_ids?: string[]
+  /** Reponse sur les donnees personnelles : oui ou non, jamais remise a nul. */
+  personal_data?: boolean
+  /** Passer dans une etape gardee malgre ce qui manque (documents.manage). */
+  stage_override_reason?: string
 }
 
 /** Modification d'un projet. */

@@ -672,13 +672,9 @@ func TestUnProjetHebergeNestPlusActif(t *testing.T) {
 	}
 	dropClient(t, pool, client.ID)
 
-	var projectID uuid.UUID
-	if err := pool.QueryRow(ctx,
-		`INSERT INTO projects (client_id, name, status) VALUES ($1, $2, 'production') RETURNING id`,
-		client.ID, uniqueName("Site"),
-	).Scan(&projectID); err != nil {
-		t.Fatalf("creation du projet : %v", err)
-	}
+	projectID := uuid.New()
+	gated(t, pool, projectID, `INSERT INTO projects (id, client_id, name, status) VALUES ($1, $2, $3, 'production')`,
+		projectID, client.ID, uniqueName("Site"))
 	t.Cleanup(func() {
 		_, _ = pool.Exec(context.Background(), `DELETE FROM projects WHERE id = $1`, projectID)
 	})
@@ -698,9 +694,7 @@ func TestUnProjetHebergeNestPlusActif(t *testing.T) {
 
 	// Livre puis heberge : le projet reste au client, mais ne compte plus
 	// parmi ceux qu'on produit.
-	if _, err := pool.Exec(ctx, `UPDATE projects SET status = 'hebergement' WHERE id = $1`, projectID); err != nil {
-		t.Fatalf("passage en hebergement : %v", err)
-	}
+	gated(t, pool, projectID, `UPDATE projects SET status = 'hebergement' WHERE id = $1`, projectID)
 	if got := active(); got != 0 {
 		t.Errorf("heberge : %d projet(s) actif(s), attendu 0", got)
 	}

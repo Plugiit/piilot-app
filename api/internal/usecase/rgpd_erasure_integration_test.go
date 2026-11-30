@@ -155,7 +155,7 @@ func (e *erasureEnv) richUser(t *testing.T, tag string) (uuid.UUID, string, stri
 		t.Fatal(err)
 	}
 
-	project, err := e.q.CreateProject(ctx, db.CreateProjectParams{ClientID: client.ID, Name: e.prefix + " p-" + tag, Status: "production", Priority: "medium"})
+	project, err := gatedProjectErr(t, e.pool, db.CreateProjectParams{ClientID: client.ID, Name: e.prefix + " p-" + tag, Status: "production", Priority: "medium"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -414,7 +414,7 @@ func TestRgpdErasure_ClientDeletedWithFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	project, err := e.q.CreateProject(ctx, db.CreateProjectParams{ClientID: client.ID, Name: e.prefix + " projet", Status: "production", Priority: "high"})
+	project, err := gatedProjectErr(t, e.pool, db.CreateProjectParams{ClientID: client.ID, Name: e.prefix + " projet", Status: "production", Priority: "high"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -502,7 +502,7 @@ func TestRgpdErasure_SoftDeletedClient(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if _, err := e.q.CreateProject(ctx, db.CreateProjectParams{ClientID: client.ID, Name: e.prefix + " projet " + name, Status: "production", Priority: "high"}); err != nil {
+		if _, err := gatedProjectErr(t, e.pool, db.CreateProjectParams{ClientID: client.ID, Name: e.prefix + " projet " + name, Status: "production", Priority: "high"}); err != nil {
 			t.Fatal(err)
 		}
 
@@ -832,7 +832,7 @@ func TestRgpdErasure_RollbackOnFailure(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		project, err := e.q.CreateProject(ctx, db.CreateProjectParams{ClientID: client.ID, Name: e.prefix + " projet", Status: "production", Priority: "high"})
+		project, err := gatedProjectErr(t, e.pool, db.CreateProjectParams{ClientID: client.ID, Name: e.prefix + " projet", Status: "production", Priority: "high"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -951,7 +951,7 @@ func TestRgpdErasure_ExportedFilesEqualErasedFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		p, err := e.q.CreateProject(ctx, db.CreateProjectParams{ClientID: c.ID, Name: e.prefix + " p-" + name, Status: "production", Priority: "high"})
+		p, err := gatedProjectErr(t, e.pool, db.CreateProjectParams{ClientID: c.ID, Name: e.prefix + " p-" + name, Status: "production", Priority: "high"})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -29,6 +29,7 @@ import { PageFrame, type Crumb } from '@/components/layout/page-frame'
 import { TabBar, type Tab } from '@/components/layout/tab-bar'
 import { NewDeliverableDialog } from '@/features/deliverables/new-deliverable-dialog'
 import { NewDocumentDialog } from '@/features/documents/new-document-dialog'
+import { useStageGate } from '@/features/projects/stage'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -480,6 +481,8 @@ function ProjectLayout() {
   const seesBudget = can(session, 'budgets.read')
   const favorite = useToggleFavorite(id)
   const update = useUpdateProject(id)
+  // Un passage d'etape refuse ouvre la liste de ce qui manque.
+  const gate = useStageGate(id)
   const matchRoute = useMatchRoute()
   const surTickets = matchRoute({ to: '/pm/projets/$id/tickets', params: { id } }) !== false
   const surJalons = matchRoute({ to: '/pm/projets/$id/jalons', params: { id } }) !== false
@@ -574,12 +577,15 @@ function ProjectLayout() {
                                 {
                                   onSuccess: () =>
                                     toast.success(`Statut : ${PROJECT_STATUS[status].label}`),
-                                  onError: (error) =>
-                                    toast.error(
-                                      error instanceof HttpError
-                                        ? error.message
-                                        : 'Changement impossible',
-                                    ),
+                                  onError: (error) => {
+                                    const retry = async (reason: string) => {
+                                      await update.mutateAsync({ status, stage_override_reason: reason })
+                                      toast.success(`Statut : ${PROJECT_STATUS[status].label}`)
+                                    }
+                                    if (!gate.intercept(error, retry)) {
+                                      toast.error(error instanceof HttpError ? error.message : 'Changement impossible')
+                                    }
+                                  },
                                 },
                               )
                             }
@@ -731,6 +737,7 @@ function ProjectLayout() {
         </div>
 
         <Outlet />
+        {gate.dialog}
       </div>
     </PageFrame>
   )

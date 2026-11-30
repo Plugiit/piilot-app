@@ -381,3 +381,8 @@ export type UpdateAcceptanceReport = components['schemas']['UpdateAcceptanceRepo
 export type PortalAcceptanceReport = components['schemas']['PortalAcceptanceReport']
 export type PortalAcceptanceSummary = components['schemas']['PortalAcceptanceSummary']
 export type AcceptanceDecisionRequest = components['schemas']['AcceptanceDecisionRequest']
+
+/** Etapes bloquees : ce qui manque a un projet pour une etape, et les derogations. */
+export type StageMissing = components['schemas']['StageMissing']
+export type StageOverride = components['schemas']['StageOverride']
+export type ProjectStage = components['schemas']['ProjectStage']

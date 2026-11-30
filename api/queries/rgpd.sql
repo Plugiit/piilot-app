@@ -254,6 +254,15 @@ WHERE r.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = sqlc.arg(
 ORDER BY m.id
 LIMIT sqlc.arg('page_size');
 
+-- name: RgpdClientStageOverrides :many
+-- Client : les passages d'etape de ses projets faits malgre un manque.
+SELECT o.id AS id, to_jsonb(o)::jsonb AS data
+FROM project_stage_overrides o
+WHERE o.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = sqlc.arg('subject')::uuid)
+  AND o.id > sqlc.arg('after')::uuid
+ORDER BY o.id
+LIMIT sqlc.arg('page_size');
+
 -- name: RgpdClientFiles :many
 -- Client : TOUS les fichiers du client (pieces jointes des projets, des taches
 -- et des tickets, logo de chaque projet, versions des documents de projet). Source unique : l'archive

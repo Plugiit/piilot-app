@@ -32,9 +32,10 @@ test.describe('Projet', () => {
     await expect(page.getByRole('link', { name: other.name })).toBeHidden()
   })
 
-  test("l'équipe change le statut d'un projet", async ({ page, api }) => {
+  test("le passage en livré attend le PV de recette, sauf dérogation motivée", async ({ page, api }) => {
     const client = await createClient(api)
     const project = await createProject(api, client.id)
+    const reason = `Projet livré avant Piilot, PV papier signé ${uid()}`
 
     await page.goto(`/pm/projets/${project.id}`)
     await expect(page.getByRole('heading', { level: 1, name: project.name })).toBeVisible()
@@ -43,6 +44,20 @@ test.describe('Projet', () => {
     await page.getByRole('menuitem', { name: 'Changer le statut' }).click()
     await page.getByRole('menuitem', { name: 'Livré' }).click()
 
+    // Le passage est refusé : la liste dit ce qui manque.
+    const dialog = page.getByRole('dialog', { name: 'Il manque des pièces pour « Livré »' })
+    await expect(dialog.getByText('Le dernier procès-verbal de recette, clos')).toBeVisible()
+    await expect(dialog.getByText('Le devis, accepté par le client')).toBeVisible()
+
+    // L'administrateur passe outre, avec un motif.
+    const override = dialog.getByRole('button', { name: 'Passer outre' })
+    await expect(override).toBeDisabled()
+    await dialog.getByLabel('Passer outre, avec un motif').fill(reason)
+    await override.click()
     await expect(page.getByText('Statut : Livré')).toBeVisible()
+
+    // La dérogation reste sur la fiche du projet.
+    await page.goto(`/pm/projets/${project.id}/documents`)
+    await expect(page.getByText(`« ${reason} »`)).toBeVisible()
   })
 })
