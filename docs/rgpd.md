@@ -41,9 +41,9 @@ Supprimer un client dans le CRM est une suppression **logique** : il disparaît 
 
 ### Client qui a accepté des documents
 
-Un client dont un accusé (lecture ou acceptation d'un document de projet) date de moins de `EVIDENCE_RETENTION` est **sous conservation** : la demande d'effacement est refusée (`409 EVIDENCE_RETAINED`, avec la date de fin de conservation dans `details.retained_until`). Proposez-lui l'export, qui contient ces pièces.
+Un client dont un accusé (lecture ou acceptation d'un document de projet, réponse à un PV de recette) ou un PV réputé accepté date de moins de `EVIDENCE_RETENTION` est **sous conservation** : la demande d'effacement est refusée (`409 EVIDENCE_RETAINED`, avec la date de fin de conservation dans `details.retained_until`). Proposez-lui l'export, qui contient ces pièces.
 
-Un administrateur peut forcer l'effacement avec un motif écrit (`evidence_override_reason`, au moins 10 caractères), gardé avec la demande et inscrit au journal d'audit. L'exécution retire alors aussi les documents, leurs versions, leurs fichiers et les accusés.
+Un administrateur peut forcer l'effacement avec un motif écrit (`evidence_override_reason`, au moins 10 caractères), gardé avec la demande et inscrit au journal d'audit. L'exécution retire alors aussi les documents, leurs versions, leurs fichiers, les PV de recette, leurs réserves et leurs envois, et les accusés.
 
 ## Ce qui est conservé, et pourquoi
 
@@ -52,7 +52,7 @@ Un administrateur peut forcer l'effacement avec un motif écrit (`evidence_overr
 | **Temps saisi par un compte effacé** | Donnée de gestion et de facturation des projets ; il n'est plus rattaché à une personne identifiable |
 | **Ligne de l'utilisateur anonymisé** | Nécessaire à l'intégrité des références (tâches, tickets, livrables y pointent) ; elle ne contient plus aucune donnée personnelle |
 | **Journal d'audit** | Intérêt légitime de sécurité. `actor_email` y est figé à l'écriture et **n'est pas effacé** ; il disparaît à l'expiration de `AUDIT_RETENTION` (365 jours par défaut). L'exécution d'un effacement y laisse une ligne `rgpd.erasure_executed` qui ne porte que des identifiants et des compteurs, aucun nom |
-| **Preuves des documents de projet** | Les documents acceptés (devis, cahier des charges, DPA…), leurs versions publiées et les accusés du client servent à la constatation et à la défense des droits de l'agence (art. 17-3-e). Un accusé garde l'adresse, le nom, l'adresse IP et l'agent figés de qui l'a donné, même quand le compte est anonymisé. Au-delà de `EVIDENCE_RETENTION` (six ans), une tâche quotidienne vide ces quatre champs ; l'empreinte, la date, la décision et la phrase validée restent |
+| **Preuves des documents de projet** | Les documents acceptés (devis, cahier des charges, DPA…), leurs versions publiées et les accusés du client servent à la constatation et à la défense des droits de l'agence (art. 17-3-e). Un accusé garde l'adresse, le nom, l'adresse IP et l'agent figés de qui l'a donné, même quand le compte est anonymisé. Les PV de recette gardent leur contenu exact et son empreinte, la réponse du client, ses réserves et les adresses auxquelles chaque relance est partie. Au-delà de `EVIDENCE_RETENTION` (six ans), une tâche quotidienne vide ces quatre champs des accusés et les adresses des relances ; l'empreinte, la date, la décision, la phrase validée et le nombre de destinataires restent |
 | **Historique des effacements et des exports** | Preuve que la demande a été traitée : sujet (type et identifiant), dates, compteurs. Le libellé devient « Supprimé » |
 | **Texte libre saisi par l'équipe** | Commentaires de tâches, descriptions, notes de ticket : ils restent attachés à l'élément. Ils peuvent citer une personne par son nom ; pensez à les relire si la demande l'exige |
 

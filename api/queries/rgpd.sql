@@ -221,6 +221,39 @@ WHERE a.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = sqlc.arg(
 ORDER BY a.id
 LIMIT sqlc.arg('page_size');
 
+-- name: RgpdClientAcceptanceReports :many
+-- Client : les PV de recette de ses projets, contenu fige et empreinte
+-- compris.
+SELECT r.id AS id,
+       (to_jsonb(r) - 'content'::text - 'content_sha256'::text || jsonb_build_object(
+           'content', CASE WHEN r.content IS NULL THEN NULL ELSE convert_from(r.content, 'UTF8')::jsonb END,
+           'content_sha256', encode(r.content_sha256, 'hex')))::jsonb AS data
+FROM acceptance_reports r
+WHERE r.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = sqlc.arg('subject')::uuid)
+  AND r.id > sqlc.arg('after')::uuid
+ORDER BY r.id
+LIMIT sqlc.arg('page_size');
+
+-- name: RgpdClientAcceptanceReservations :many
+-- Client : les reserves qu'il a emises sur ces PV.
+SELECT s.id AS id, to_jsonb(s)::jsonb AS data
+FROM acceptance_reservations s
+JOIN acceptance_reports r ON r.id = s.report_id
+WHERE r.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = sqlc.arg('subject')::uuid)
+  AND s.id > sqlc.arg('after')::uuid
+ORDER BY s.id
+LIMIT sqlc.arg('page_size');
+
+-- name: RgpdClientAcceptanceReminders :many
+-- Client : les envois de ces PV a ses comptes, et leurs destinataires.
+SELECT m.id AS id, to_jsonb(m)::jsonb AS data
+FROM acceptance_report_reminders m
+JOIN acceptance_reports r ON r.id = m.report_id
+WHERE r.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = sqlc.arg('subject')::uuid)
+  AND m.id > sqlc.arg('after')::uuid
+ORDER BY m.id
+LIMIT sqlc.arg('page_size');
+
 -- name: RgpdClientFiles :many
 -- Client : TOUS les fichiers du client (pieces jointes des projets, des taches
 -- et des tickets, logo de chaque projet, versions des documents de projet). Source unique : l'archive

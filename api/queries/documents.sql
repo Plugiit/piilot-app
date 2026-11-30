@@ -302,7 +302,7 @@ ORDER BY d.created_at, d.id, v.numero
 LIMIT 1000;
 
 -- name: ListEvidenceAcknowledgements :many
-SELECT a.id, a.at, a.document_version_id, a.decision, a.content_sha256, a.statement, a.input,
+SELECT a.id, a.at, a.document_version_id, a.acceptance_report_id, a.decision, a.content_sha256, a.statement, a.input,
        a.actor_email, a.actor_name, a.client_name, a.ip, a.user_agent
 FROM acknowledgements a
 WHERE a.project_id = sqlc.arg('project_id')
@@ -320,13 +320,21 @@ SET actor_email = '', actor_name = '', ip = '', user_agent = '', user_id = NULL
 WHERE at < sqlc.arg('cutoff') AND (actor_email <> '' OR user_id IS NOT NULL);
 
 -- name: LatestClientEvidence :one
--- Le dernier accuse d'un client : la preuve la plus recente fixe la fin de
--- la conservation. Aucune ligne quand il n'y en a pas.
-SELECT a.at
-FROM acknowledgements a
-JOIN projects p ON p.id = a.project_id
-WHERE p.client_id = sqlc.arg('client_id')
-ORDER BY a.at DESC
+-- La derniere preuve d'un client, accuse ou PV repute accepte : la plus
+-- recente fixe la fin de la conservation. Aucune ligne quand il n'y en a pas.
+SELECT e.at::timestamptz AS at
+FROM (
+    SELECT a.at
+    FROM acknowledgements a
+    JOIN projects p ON p.id = a.project_id
+    WHERE p.client_id = sqlc.arg('client_id')
+    UNION ALL
+    SELECT r.decided_at
+    FROM acceptance_reports r
+    JOIN projects p ON p.id = r.project_id
+    WHERE p.client_id = sqlc.arg('client_id') AND r.outcome = 'tacite'
+) e
+ORDER BY e.at DESC
 LIMIT 1;
 
 -- name: EraseDeleteClientAcknowledgements :execrows

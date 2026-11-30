@@ -158,6 +158,8 @@ func run(cfg config.Config, log *slog.Logger) error {
 	// le recu de son acceptation, par la meme file d'envoi.
 	documentService := usecase.NewDocumentService(pool, files, cfg.MaxUploadMiB*(1<<20), notifyBus, cfg.EvidenceRetention)
 	documentService.SetMail(cfg.URLFor(spaces.Client), sender.Configured())
+	acceptanceService := usecase.NewAcceptanceService(pool, files, ticketService, notifyBus)
+	acceptanceService.SetMail(cfg.URLFor(spaces.Client), sender.Configured())
 	portalService.SetLinkSecret(cfg.JWTSecret)
 
 	// Le bot Discord : ses cles, la liaison des comptes et le flux qu'il relit.
@@ -217,6 +219,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 		Tickets:       handler.NewTickets(ticketService),
 		Deliverables:  handler.NewDeliverables(deliverableService),
 		Documents:     handler.NewDocuments(documentService),
+		Acceptance:    handler.NewAcceptance(acceptanceService),
 		Portal:        handler.NewPortal(portalService),
 		Services:      handler.NewServices(usecase.NewServiceService(pool)),
 		SidebarApps:   handler.NewSidebarApps(usecase.NewSidebarAppService(pool, files)),
@@ -303,6 +306,8 @@ func run(cfg config.Config, log *slog.Logger) error {
 	// Conservation des preuves : au-dela, les accuses perdent l'identite de
 	// qui les a donnes, et gardent ce qu'ils prouvent.
 	repository.StartEvidencePurge(ctx, documentService, log)
+	// Recette des PV : relances, recette tacite, annonce des clotures.
+	repository.StartAcceptanceJob(ctx, acceptanceService, log)
 	// Imports CSV en file : traites ici, jamais dans la requete.
 	repository.StartImports(ctx, dataImportService, log)
 	// Exports RGPD en file, et archives expirees : meme principe.

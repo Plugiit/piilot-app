@@ -107,6 +107,18 @@ function sentence(item: AppNotification): ReactNode {
       return `${who} a renvoyé des retours sur « ${title} »`
     case 'document_accepted':
       return `${who} a accepté « ${title} »`
+    case 'acceptance_decided':
+      return `${who} a ${
+        item.payload.outcome === 'sans_reserves'
+          ? 'accepté sans réserves'
+          : item.payload.outcome === 'avec_reserves'
+            ? 'accepté avec réserves'
+            : 'refusé'
+      } le PV « ${title} »`
+    case 'acceptance_tacit':
+      return `Le PV « ${title} » est réputé accepté, faute de réponse après relances`
+    case 'acceptance_closed':
+      return `Toutes les réserves du PV « ${title} » sont levées : il est clos`
     case 'update_available':
       return `Piilot ${typeof item.payload.version === 'string' ? item.payload.version : ''} est disponible : installez-la depuis la carte au bas du menu`
     case 'inbound_email_held':
@@ -298,6 +310,23 @@ function NotificationRow({ item, onOpen }: { item: AppNotification; onOpen: () =
         {body}
       </Link>
     )
+  }
+
+  // Un PV mene a son ecran, dans le projet.
+  if (item.kind === 'acceptance_decided' || item.kind === 'acceptance_tacit' || item.kind === 'acceptance_closed') {
+    const reportId = typeof item.payload.report_id === 'string' ? item.payload.report_id : undefined
+    if (reportId !== undefined) {
+      return (
+        <Link
+          to="/pm/projets/$id/recettes/$reportId"
+          params={{ id: item.project_id, reportId }}
+          onClick={onOpen}
+          className={className}
+        >
+          {body}
+        </Link>
+      )
+    }
   }
 
   // Un document accepte mene a son panneau, dans l'onglet Documents du projet.

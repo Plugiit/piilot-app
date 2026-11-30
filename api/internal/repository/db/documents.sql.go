@@ -355,16 +355,24 @@ func (q *Queries) InsertAcknowledgement(ctx context.Context, arg InsertAcknowled
 }
 
 const latestClientEvidence = `-- name: LatestClientEvidence :one
-SELECT a.at
-FROM acknowledgements a
-JOIN projects p ON p.id = a.project_id
-WHERE p.client_id = $1
-ORDER BY a.at DESC
+SELECT e.at::timestamptz AS at
+FROM (
+    SELECT a.at
+    FROM acknowledgements a
+    JOIN projects p ON p.id = a.project_id
+    WHERE p.client_id = $1
+    UNION ALL
+    SELECT r.decided_at
+    FROM acceptance_reports r
+    JOIN projects p ON p.id = r.project_id
+    WHERE p.client_id = $1 AND r.outcome = 'tacite'
+) e
+ORDER BY e.at DESC
 LIMIT 1
 `
 
-// Le dernier accuse d'un client : la preuve la plus recente fixe la fin de
-// la conservation. Aucune ligne quand il n'y en a pas.
+// La derniere preuve d'un client, accuse ou PV repute accepte : la plus
+// recente fixe la fin de la conservation. Aucune ligne quand il n'y en a pas.
 func (q *Queries) LatestClientEvidence(ctx context.Context, clientID uuid.UUID) (time.Time, error) {
 	row := q.db.QueryRow(ctx, latestClientEvidence, clientID)
 	var at time.Time
@@ -546,7 +554,7 @@ func (q *Queries) ListDocumentVersions(ctx context.Context, documentID uuid.UUID
 }
 
 const listEvidenceAcknowledgements = `-- name: ListEvidenceAcknowledgements :many
-SELECT a.id, a.at, a.document_version_id, a.decision, a.content_sha256, a.statement, a.input,
+SELECT a.id, a.at, a.document_version_id, a.acceptance_report_id, a.decision, a.content_sha256, a.statement, a.input,
        a.actor_email, a.actor_name, a.client_name, a.ip, a.user_agent
 FROM acknowledgements a
 WHERE a.project_id = $1
@@ -555,18 +563,19 @@ LIMIT 10000
 `
 
 type ListEvidenceAcknowledgementsRow struct {
-	ID                uuid.UUID  `json:"id"`
-	At                time.Time  `json:"at"`
-	DocumentVersionID *uuid.UUID `json:"document_version_id"`
-	Decision          string     `json:"decision"`
-	ContentSha256     []byte     `json:"content_sha256"`
-	Statement         string     `json:"statement"`
-	Input             []byte     `json:"input"`
-	ActorEmail        string     `json:"actor_email"`
-	ActorName         string     `json:"actor_name"`
-	ClientName        string     `json:"client_name"`
-	Ip                string     `json:"ip"`
-	UserAgent         string     `json:"user_agent"`
+	ID                 uuid.UUID  `json:"id"`
+	At                 time.Time  `json:"at"`
+	DocumentVersionID  *uuid.UUID `json:"document_version_id"`
+	AcceptanceReportID *uuid.UUID `json:"acceptance_report_id"`
+	Decision           string     `json:"decision"`
+	ContentSha256      []byte     `json:"content_sha256"`
+	Statement          string     `json:"statement"`
+	Input              []byte     `json:"input"`
+	ActorEmail         string     `json:"actor_email"`
+	ActorName          string     `json:"actor_name"`
+	ClientName         string     `json:"client_name"`
+	Ip                 string     `json:"ip"`
+	UserAgent          string     `json:"user_agent"`
 }
 
 func (q *Queries) ListEvidenceAcknowledgements(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceAcknowledgementsRow, error) {
@@ -582,6 +591,7 @@ func (q *Queries) ListEvidenceAcknowledgements(ctx context.Context, projectID uu
 			&i.ID,
 			&i.At,
 			&i.DocumentVersionID,
+			&i.AcceptanceReportID,
 			&i.Decision,
 			&i.ContentSha256,
 			&i.Statement,

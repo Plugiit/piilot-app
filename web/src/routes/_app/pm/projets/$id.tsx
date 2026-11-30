@@ -485,6 +485,8 @@ function ProjectLayout() {
   const surJalons = matchRoute({ to: '/pm/projets/$id/jalons', params: { id } }) !== false
   const surLivrables = matchRoute({ to: '/pm/projets/$id/livrables', params: { id } }) !== false
   const surDocuments = matchRoute({ to: '/pm/projets/$id/documents', params: { id } }) !== false
+  // L'ecran d'un PV porte ses propres gestes : rien a ajouter dans la barre.
+  const surRecette = matchRoute({ to: '/pm/projets/$id/recettes/$reportId' }) !== false
 
   // Le loader a deja rempli le cache : ce cas ne se produit qu'au tout premier
   // rendu d'une navigation sans prefetch.
@@ -709,7 +711,7 @@ function ProjectLayout() {
             {/* Les jalons n'ont qu'une vue : une frise, pas de kanban. Les
                 livrables non plus : un tableau, et le depot avec le projet
                 deja choisi. */}
-            {surJalons ? (
+            {surRecette ? null : surJalons ? (
               can(session, 'projects.write') && <MilestoneDialog projectId={project.id} />
             ) : surLivrables ? (
               can(session, 'deliverables.write') && <NewDeliverableDialog projectId={project.id} />

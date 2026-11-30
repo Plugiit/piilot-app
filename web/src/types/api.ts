@@ -366,3 +366,18 @@ export type DocumentAcknowledgement = components['schemas']['DocumentAcknowledge
 export type PortalDocumentItem = components['schemas']['PortalDocumentItem']
 export type PortalDocumentDetail = components['schemas']['PortalDocumentDetail']
 export type PortalDocumentVersion = components['schemas']['PortalDocumentVersion']
+
+/** PV de recette : brouillon, emission, reponse du client, reserves et garantie. */
+export type AcceptanceStatus = components['schemas']['AcceptanceStatus']
+export type AcceptanceOutcome = components['schemas']['AcceptanceOutcome']
+export type AcceptanceTerms = components['schemas']['AcceptanceTerms']
+export type DocumentSettings = components['schemas']['DocumentSettings']
+export type AcceptanceReportSummary = components['schemas']['AcceptanceReportSummary']
+export type AcceptanceReportDetail = components['schemas']['AcceptanceReportDetail']
+export type AcceptanceItem = components['schemas']['AcceptanceItem']
+export type AcceptanceCandidate = components['schemas']['AcceptanceCandidate']
+export type AcceptanceReservation = components['schemas']['AcceptanceReservation']
+export type UpdateAcceptanceReport = components['schemas']['UpdateAcceptanceReport']
+export type PortalAcceptanceReport = components['schemas']['PortalAcceptanceReport']
+export type PortalAcceptanceSummary = components['schemas']['PortalAcceptanceSummary']
+export type AcceptanceDecisionRequest = components['schemas']['AcceptanceDecisionRequest']

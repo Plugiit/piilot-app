@@ -134,6 +134,11 @@ var auditRules = map[string]auditRule{
 	"GET /api/v1/admin/projects/:id/documents/evidence":          {action: "export.document_evidence", target: "project", param: "id"},
 	"GET /api/v1/client/document-versions/:id/file":              {action: "portal.document_downloaded", target: "document_version", param: "id"},
 	"POST /api/v1/client/document-versions/:id/acknowledgements": {action: "portal.document_acknowledged", target: "document_version", param: "id", fields: []string{"decision"}},
+	// PV de recette. La recette tacite s'ecrit depuis la tache de fond.
+	"POST /api/v1/admin/acceptance-reports/:id/issue":     {action: "acceptance.issued", target: "acceptance_report", param: "id"},
+	"DELETE /api/v1/admin/acceptance-reports/:id":         {action: "acceptance.draft_deleted", target: "acceptance_report", param: "id"},
+	"POST /api/v1/client/acceptance-reports/:id/decision": {action: "portal.acceptance_decided", target: "acceptance_report", param: "id", fields: []string{"outcome"}},
+	"PUT /api/v1/admin/documents/settings":                {action: "settings.documents_updated", target: "document_settings", fields: []string{"reminder_days", "tacit_after_days", "warranty_months"}},
 }
 
 // Middleware ecrit au journal ce que la table ci-dessus decrit, une fois la

@@ -14,6 +14,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { PageFrame } from '@/components/layout/page-frame'
 import { PanelCard } from '@/components/panel-card'
 import { fileUrl } from '@/features/projects/api'
+import { WARRANTY_LABEL } from '@/features/acceptance/format'
 import { Avatars, StatusPill } from '@/features/projects/ui'
 import { TimerButton } from '@/features/time/timer-ui'
 import { ticketDetailQuery } from '@/features/tickets/api'
@@ -159,6 +160,14 @@ function TicketDetailPage() {
 
               <div className="flex flex-wrap items-center gap-1.5">
                 <StatusPill label={tracker.label} color={tracker.pill.text} pill={tracker.pill} />
+                {/* Ouverte pendant la garantie du dernier PV accepte, ou apres. */}
+                {data.warranty !== null && (
+                  <StatusPill
+                    label={WARRANTY_LABEL[data.warranty].label}
+                    color={WARRANTY_LABEL[data.warranty].color}
+                    pill={WARRANTY_LABEL[data.warranty].pill}
+                  />
+                )}
                 <StatusPill label={status.label} color={status.pill.text} pill={status.pill} />
                 <StatusPill
                   label={priority.label}

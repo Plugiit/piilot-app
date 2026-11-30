@@ -4627,6 +4627,153 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/projects/{id}/acceptance-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant du projet */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rediger un PV de recette
+         * @description Ouvre un brouillon : conditions reprises des reglages, livrables du projet qui ont une version proposes coches. Apres un PV refuse, le brouillon le remplace. Exige documents.write.
+         */
+        post: operations["createAcceptanceReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/acceptance-reports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant du PV */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Ecran d'un PV de recette
+         * @description Le PV, ses livrables, ses envois, la reponse du client et les reserves avec l'etat de leur ticket. Au brouillon : les livrables du projet a cocher. Adresses et IP seulement avec documents.manage. Exige documents.read.
+         */
+        get: operations["getAcceptanceReport"];
+        put?: never;
+        post?: never;
+        /**
+         * Supprimer un brouillon de PV
+         * @description Seulement un brouillon : un PV emis rend 409 REPORT_ISSUED. Exige documents.write.
+         */
+        delete: operations["deleteAcceptanceReport"];
+        options?: never;
+        head?: never;
+        /**
+         * Modifier un brouillon de PV
+         * @description Titre, notes, conditions et livrables d'un brouillon. Un PV emis rend 409 REPORT_ISSUED. Exige documents.write.
+         */
+        patch: operations["updateAcceptanceReport"];
+        trace?: never;
+    };
+    "/api/v1/admin/acceptance-reports/{id}/issue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant du PV */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Emettre un PV de recette
+         * @description Fige le contenu (livrables, empreinte SHA-256 de chaque fichier relue sur le disque, conditions, notes) et son empreinte, attribue le numero, previent les comptes du portail par e-mail et inscrit l'envoi. 409 NO_PORTAL_RECIPIENT sans compte du portail, REPORT_PENDING si un autre PV attend deja, DELIVERABLE_CHANGED si un livrable a recu une version depuis le brouillon. Exige documents.write.
+         */
+        post: operations["issueAcceptanceReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/documents/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reglages de la recette
+         * @description Relances, delai de recette tacite et garantie repris par chaque nouveau PV. Exige documents.manage.
+         */
+        get: operations["getDocumentSettings"];
+        /**
+         * Changer les reglages de la recette
+         * @description Les PV deja crees gardent leurs conditions. Une relance a moins de deux jours de la recette tacite est refusee. Exige documents.manage.
+         */
+        put: operations["updateDocumentSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client/acceptance-reports/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant du PV */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Page d'un PV de recette
+         * @description Un PV emis d'un projet du client de l'appelant : contenu fige, echeance de la recette tacite, phrases des trois reponses, reserves et leurs tickets. Exige documents.read.
+         */
+        get: operations["getPortalAcceptanceReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client/acceptance-reports/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant du PV */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Repondre a un PV de recette
+         * @description Sans reserves, avec reserves (au moins une) ou refus (un motif). L'accuse, l'issue du PV et un ticket anomalie par reserve sont ecrits dans une seule transaction ; un recu part par e-mail. Une empreinte ou une phrase qui ne sont plus celles du serveur rendent 409 VERSION_CHANGED ; un PV deja tranche, 409 REPORT_DECIDED. Exige documents.acknowledge.
+         */
+        post: operations["decidePortalAcceptanceReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5348,7 +5495,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "task_created" | "task_status_changed" | "task_assigned" | "task_unassigned" | "task_commented" | "task_due_changed" | "project_created" | "ticket_created" | "ticket_assigned" | "ticket_replied" | "ticket_status_changed" | "deliverable_validated" | "deliverable_feedback" | "update_available" | "backup_stale" | "inbound_email_held" | "report_attention" | "site_backup_stale" | "domain_expiring" | "domain_check_failed" | "site_update_failed" | "site_incident_opened" | "document_accepted";
+            kind: "task_created" | "task_status_changed" | "task_assigned" | "task_unassigned" | "task_commented" | "task_due_changed" | "project_created" | "ticket_created" | "ticket_assigned" | "ticket_replied" | "ticket_status_changed" | "deliverable_validated" | "deliverable_feedback" | "update_available" | "backup_stale" | "inbound_email_held" | "report_attention" | "site_backup_stale" | "domain_expiring" | "domain_check_failed" | "site_update_failed" | "site_incident_opened" | "document_accepted" | "acceptance_decided" | "acceptance_tacit" | "acceptance_closed";
             /** @description De quoi ecrire la phrase sans relire l'objet : son titre au moment du geste, l'ancien et le nouveau statut, le numero d'un ticket, un extrait de message. */
             payload: {
                 [key: string]: unknown;
@@ -5611,6 +5758,11 @@ export interface components {
             created_at: string;
             /** Format: date-time */
             updated_at: string;
+            /**
+             * @description Anomalie creee pendant la garantie ouverte par le dernier PV accepte du projet (sous_garantie) ou apres (facturable). Nul sinon.
+             * @enum {string|null}
+             */
+            warranty: "sous_garantie" | "facturable" | null;
         };
         /** @description Page du tableau des tickets. */
         TicketPage: {
@@ -6617,6 +6769,8 @@ export interface components {
             documents: components["schemas"]["PortalDocumentItem"][];
             /** @description Documents qui attendent la lecture ou l'acceptation du client. */
             documents_pending: number;
+            /** @description PV de recette emis, vingt au plus. */
+            acceptance_reports: components["schemas"]["PortalAcceptanceSummary"][];
         };
         PortalVersion: {
             numero: number;
@@ -7086,7 +7240,7 @@ export interface components {
         };
         PortalAction: {
             /** @enum {string} */
-            kind: "deliverable" | "document" | "project_waiting";
+            kind: "deliverable" | "document" | "acceptance" | "project_waiting";
             title: string;
             project: components["schemas"]["DeliverableRef"];
             /** Format: uuid */
@@ -8476,6 +8630,8 @@ export interface components {
             client_actions_pending: number;
             /** @description Projet interne : aucun client a prevenir. */
             is_internal: boolean;
+            /** @description Les vingt derniers PV de recette, brouillons compris. */
+            acceptance_reports: components["schemas"]["AcceptanceReportSummary"][];
         };
         /** @description Accuse du client, tel que l'agence le lit. Il porte tout ce qui fait la preuve. */
         DocumentAcknowledgement: {
@@ -8602,6 +8758,294 @@ export interface components {
             statements: components["schemas"]["PortalDocumentStatements"];
             read_by_me: boolean;
             accepted_by_me: boolean;
+        };
+        /** @description Conditions d'un PV de recette : relances, recette tacite, garantie. */
+        AcceptanceTerms: {
+            /** @description Relances, en jours apres l'emission : une a trois, croissantes, la derniere au moins deux jours avant la recette tacite. */
+            reminder_days: number[];
+            /** @description Delai de la recette tacite, en jours apres l'emission (7 a 90). */
+            tacit_after_days: number;
+            /** @description Garantie ouverte par le PV, en mois (0 a 24). */
+            warranty_months: number;
+        };
+        /** @description Reglages de la recette, repris par chaque nouveau PV. */
+        DocumentSettings: {
+            reminder_days: number[];
+            tacit_after_days: number;
+            warranty_months: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        /**
+         * @description Issue d'un PV : la reponse du client, ou tacite quand le delai est passe apres relances.
+         * @enum {string}
+         */
+        AcceptanceOutcome: "sans_reserves" | "avec_reserves" | "refus" | "tacite";
+        /**
+         * @description Etat d'un PV : brouillon, en attente du client, accepte avec des reserves ouvertes, clos, refuse.
+         * @enum {string}
+         */
+        AcceptanceStatus: "brouillon" | "en_attente" | "reserves" | "clos" | "refuse";
+        /** @description Un PV de recette dans une liste. */
+        AcceptanceReportSummary: {
+            /** Format: uuid */
+            id: string;
+            /** @description Nul au brouillon : attribue a l'emission. */
+            numero: number | null;
+            title: string;
+            status: components["schemas"]["AcceptanceStatus"];
+            outcome: components["schemas"]["AcceptanceOutcome"] | null;
+            /** Format: date-time */
+            issued_at: string | null;
+            /** Format: date-time */
+            tacit_due_at: string | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            reservations_open: number;
+            /** Format: date-time */
+            closed_at: string | null;
+            /** Format: date */
+            warranty_ends_on: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description Un livrable recette, et la version retenue. */
+        AcceptanceItem: {
+            deliverable: components["schemas"]["DeliverableRef"];
+            /** Format: uuid */
+            version_id: string;
+            version: number;
+            /** @description Vide pour un lien. */
+            filename: string;
+            /** Format: int64 */
+            size_bytes: number;
+            /** @description Vide pour un fichier. */
+            url: string;
+            /** @description Empreinte du fichier, figee a l'emission ; vide au brouillon et pour un lien. */
+            sha256: string;
+            /** @description Brouillon : une version plus recente est arrivee depuis. */
+            outdated: boolean;
+        };
+        /** @description Un livrable du projet qu'un brouillon peut retenir, a sa version courante. */
+        AcceptanceCandidate: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            /** Format: uuid */
+            version_id: string;
+            version: number;
+            /**
+             * @description Decision du client sur cette version.
+             * @enum {string}
+             */
+            decision: "en_attente" | "valide" | "retours";
+            selected: boolean;
+        };
+        /** @description Un envoi du PV au client : rang 0 a l'emission, puis chaque relance. */
+        AcceptanceReminder: {
+            rank: number;
+            /** Format: date-time */
+            sent_at: string;
+            recipient_count: number;
+            /** @description Vide sans documents.manage, et apres la duree de conservation. */
+            recipients: string[];
+        };
+        /** @description Reponse du client a un PV, telle que l'agence la lit. */
+        AcceptanceDecision: {
+            /** @enum {string} */
+            outcome: "sans_reserves" | "avec_reserves" | "refus";
+            /** Format: date-time */
+            at: string;
+            actor_name: string;
+            actor_email: string;
+            client_name: string;
+            /** @description Phrase exacte validee par le client. */
+            statement: string;
+            /** @description Empreinte du contenu du PV, en hexadecimal. */
+            sha256: string;
+            /** @description Motif d'un refus ; vide sinon. */
+            reason: string;
+            /** @description Vide sans documents.manage. */
+            ip: string;
+            /** @description Vide sans documents.manage. */
+            user_agent: string;
+        };
+        /** @description Le ticket ouvert par une reserve. */
+        AcceptanceTicket: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int64 */
+            numero: number;
+            subject: string;
+            /** @description Statut du ticket ; sur le portail, son libelle pour le client. */
+            status: string;
+        };
+        /** @description Une reserve du client, ou un point d'un refus, et son ticket. */
+        AcceptanceReservation: {
+            /** Format: uuid */
+            id: string;
+            deliverable: components["schemas"]["DeliverableRef"] | null;
+            description: string;
+            ticket: components["schemas"]["AcceptanceTicket"] | null;
+            /** Format: date-time */
+            lifted_at: string | null;
+            /**
+             * @description corrigee (ticket termine) ou sans_suite (ticket annule ou supprime).
+             * @enum {string|null}
+             */
+            lifted_how: "corrigee" | "sans_suite" | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description Ecran d'un PV de recette, cote agence. */
+        AcceptanceReportDetail: {
+            /** Format: uuid */
+            id: string;
+            numero: number | null;
+            title: string;
+            notes: string;
+            status: components["schemas"]["AcceptanceStatus"];
+            outcome: components["schemas"]["AcceptanceOutcome"] | null;
+            project: components["schemas"]["DeliverableRef"];
+            client: components["schemas"]["DeliverableRef"];
+            is_internal: boolean;
+            terms: components["schemas"]["AcceptanceTerms"];
+            /** @description Emis : les livrables du contenu fige. */
+            items: components["schemas"]["AcceptanceItem"][];
+            /** @description Brouillon seulement : les livrables du projet a cocher. */
+            candidates: components["schemas"]["AcceptanceCandidate"][];
+            /** Format: date-time */
+            issued_at: string | null;
+            /** Format: date-time */
+            tacit_due_at: string | null;
+            /** @description Empreinte du contenu fige ; vide au brouillon. */
+            sha256: string;
+            reminders: components["schemas"]["AcceptanceReminder"][];
+            /**
+             * Format: date-time
+             * @description En attente : la prochaine relance.
+             */
+            next_reminder_at: string | null;
+            /**
+             * Format: date-time
+             * @description En attente : date a partir de laquelle le PV sera repute accepte si les relances partent a l'heure.
+             */
+            tacit_at: string | null;
+            /**
+             * @description En attente : pourquoi la recette tacite ne court pas. Vide sinon.
+             * @enum {string}
+             */
+            tacit_blocked: "" | "no_recipient" | "mail_disabled";
+            /** @description Comptes du portail actifs du client. */
+            portal_recipients: number;
+            decision: components["schemas"]["AcceptanceDecision"] | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            /** Format: date */
+            warranty_ends_on: string | null;
+            /** Format: date-time */
+            closed_at: string | null;
+            reservations_open: number;
+            reservations: components["schemas"]["AcceptanceReservation"][];
+            /**
+             * Format: uuid
+             * @description PV refuse que celui-ci remplace.
+             */
+            replaces_id: string | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        /** @description Modification d'un brouillon. Un champ absent garde sa valeur. */
+        UpdateAcceptanceReport: {
+            title?: string;
+            notes?: string;
+            reminder_days?: number[];
+            tacit_after_days?: number;
+            warranty_months?: number;
+            /** @description Remplace les livrables retenus, chacun a sa version courante. */
+            deliverable_ids?: string[];
+        };
+        /** @description Phrases des trois reponses possibles, composees par le serveur. */
+        PortalAcceptanceStatements: {
+            sans_reserves: string;
+            avec_reserves: string;
+            refus: string;
+        };
+        /** @description Reponse donnee a un PV, telle que le client la lit. */
+        PortalAcceptanceDecision: {
+            /** @enum {string} */
+            outcome: "sans_reserves" | "avec_reserves" | "refus";
+            /** Format: date-time */
+            at: string;
+            actor_name: string;
+            mine: boolean;
+            reason: string;
+        };
+        /** @description Page d'un PV de recette sur le portail. */
+        PortalAcceptanceReport: {
+            /** Format: uuid */
+            id: string;
+            numero: number;
+            title: string;
+            notes: string;
+            status: components["schemas"]["AcceptanceStatus"];
+            outcome: components["schemas"]["AcceptanceOutcome"] | null;
+            project: components["schemas"]["DeliverableRef"];
+            client_name: string;
+            items: components["schemas"]["AcceptanceItem"][];
+            terms: components["schemas"]["AcceptanceTerms"];
+            /** Format: date-time */
+            issued_at: string;
+            /** @description Empreinte du contenu du PV. */
+            sha256: string;
+            /**
+             * Format: date-time
+             * @description En attente : sans reponse, la recette sera reputee acceptee a partir de cette date.
+             */
+            tacit_at: string | null;
+            /** @description En attente seulement. */
+            statements: components["schemas"]["PortalAcceptanceStatements"] | null;
+            decision: components["schemas"]["PortalAcceptanceDecision"] | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            /** Format: date */
+            warranty_ends_on: string | null;
+            /** Format: date-time */
+            closed_at: string | null;
+            reservations: components["schemas"]["AcceptanceReservation"][];
+        };
+        /** @description Un PV emis, dans la fiche projet du portail. */
+        PortalAcceptanceSummary: {
+            /** Format: uuid */
+            id: string;
+            numero: number | null;
+            title: string;
+            status: components["schemas"]["AcceptanceStatus"];
+            outcome: components["schemas"]["AcceptanceOutcome"] | null;
+            /** Format: date-time */
+            issued_at: string | null;
+            /** Format: date-time */
+            decided_at: string | null;
+            reservations_open: number;
+        };
+        AcceptanceDecisionRequest: {
+            /** @enum {string} */
+            outcome: "sans_reserves" | "avec_reserves" | "refus";
+            /** @description Avec reserves : au moins une. Refus : facultatives, les points a reprendre. Au plus 20, chacune devient un ticket. */
+            reservations?: {
+                /**
+                 * Format: uuid
+                 * @description Livrable vise, s'il est precise.
+                 */
+                deliverable_id?: string | null;
+                description: string;
+            }[];
+            /** @description Motif, exige pour un refus. */
+            reason?: string;
+            /** @description Empreinte affichee, en hexadecimal. */
+            sha256: string;
+            /** @description La phrase affichee pour cette reponse. Une phrase qui n'est plus celle que le serveur compose rend 409 VERSION_CHANGED. */
+            statement: string;
         };
     };
     responses: {
@@ -16990,6 +17434,290 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             /** @description VERSION_CHANGED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    createAcceptanceReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant du projet */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description Vide : « Procès-verbal de recette ». */
+                    title?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Brouillon cree */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptanceReportDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    getAcceptanceReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant du PV */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Le PV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptanceReportDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteAcceptanceReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant du PV */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Brouillon supprime */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description REPORT_ISSUED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    updateAcceptanceReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant du PV */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAcceptanceReport"];
+            };
+        };
+        responses: {
+            /** @description Le PV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptanceReportDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description REPORT_ISSUED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    issueAcceptanceReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant du PV */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PV emis */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptanceReportDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description NO_PORTAL_RECIPIENT, REPORT_ISSUED, REPORT_PENDING, DELIVERABLE_CHANGED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    getDocumentSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Les reglages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    updateDocumentSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptanceTerms"];
+            };
+        };
+        responses: {
+            /** @description Les reglages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    getPortalAcceptanceReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant du PV */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Le PV */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalAcceptanceReport"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    decidePortalAcceptanceReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant du PV */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptanceDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Reponse enregistree */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PortalAcceptanceReport"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description VERSION_CHANGED, REPORT_DECIDED */
             409: {
                 headers: {
                     [name: string]: unknown;

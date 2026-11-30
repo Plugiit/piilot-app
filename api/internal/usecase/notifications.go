@@ -41,6 +41,11 @@ const (
 
 	// Le client a accepte un document de projet.
 	NotifyDocumentAccepted = "document_accepted"
+	// PV de recette : le client a repondu, la recette est reputee acceptee,
+	// la derniere reserve est levee.
+	NotifyAcceptanceDecided = "acceptance_decided"
+	NotifyAcceptanceTacit   = "acceptance_tacit"
+	NotifyAcceptanceClosed  = "acceptance_closed"
 
 	// Ecrite par la tache de verification des versions, pour ceux qui peuvent
 	// installer la mise a jour.

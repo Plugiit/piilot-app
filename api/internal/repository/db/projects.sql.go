@@ -140,7 +140,7 @@ func (q *Queries) CountProjectsByStatus(ctx context.Context) ([]CountProjectsByS
 const createProject = `-- name: CreateProject :one
 INSERT INTO projects (client_id, name, description, status, priority, progress, hours_sold, starts_on, due_on, figma_url, prod_url, preprod_url, created_by, repo_url)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-RETURNING id, client_id, name, status, progress, hours_sold, hours_spent, starts_on, due_on, tasks_total, tasks_done, created_by, created_at, updated_at, deleted_at, description, priority, figma_url, prod_url, preprod_url, deliverables_pending, is_internal, logo_key, repo_url, client_actions_pending
+RETURNING id, client_id, name, status, progress, hours_sold, hours_spent, starts_on, due_on, tasks_total, tasks_done, created_by, created_at, updated_at, deleted_at, description, priority, figma_url, prod_url, preprod_url, deliverables_pending, is_internal, logo_key, repo_url, client_actions_pending, warranty_starts_on, warranty_ends_on
 `
 
 type CreateProjectParams struct {
@@ -204,6 +204,8 @@ func (q *Queries) CreateProject(ctx context.Context, arg CreateProjectParams) (P
 		&i.LogoKey,
 		&i.RepoUrl,
 		&i.ClientActionsPending,
+		&i.WarrantyStartsOn,
+		&i.WarrantyEndsOn,
 	)
 	return i, err
 }
@@ -317,7 +319,7 @@ func (q *Queries) DeleteAttachment(ctx context.Context, id uuid.UUID) (Attachmen
 
 const exportProjectsAfter = `-- name: ExportProjectsAfter :many
 SELECT
-    p.id, p.client_id, p.name, p.status, p.progress, p.hours_sold, p.hours_spent, p.starts_on, p.due_on, p.tasks_total, p.tasks_done, p.created_by, p.created_at, p.updated_at, p.deleted_at, p.description, p.priority, p.figma_url, p.prod_url, p.preprod_url, p.deliverables_pending, p.is_internal, p.logo_key, p.repo_url, p.client_actions_pending,
+    p.id, p.client_id, p.name, p.status, p.progress, p.hours_sold, p.hours_spent, p.starts_on, p.due_on, p.tasks_total, p.tasks_done, p.created_by, p.created_at, p.updated_at, p.deleted_at, p.description, p.priority, p.figma_url, p.prod_url, p.preprod_url, p.deliverables_pending, p.is_internal, p.logo_key, p.repo_url, p.client_actions_pending, p.warranty_starts_on, p.warranty_ends_on,
     c.name  AS client_name,
     c.siret AS client_siret,
     coalesce((
@@ -363,6 +365,8 @@ type ExportProjectsAfterRow struct {
 	LogoKey              *string    `json:"logo_key"`
 	RepoUrl              string     `json:"repo_url"`
 	ClientActionsPending int32      `json:"client_actions_pending"`
+	WarrantyStartsOn     *time.Time `json:"warranty_starts_on"`
+	WarrantyEndsOn       *time.Time `json:"warranty_ends_on"`
 	ClientName           string     `json:"client_name"`
 	ClientSiret          string     `json:"client_siret"`
 	SourceKey            string     `json:"source_key"`
@@ -404,6 +408,8 @@ func (q *Queries) ExportProjectsAfter(ctx context.Context, arg ExportProjectsAft
 			&i.LogoKey,
 			&i.RepoUrl,
 			&i.ClientActionsPending,
+			&i.WarrantyStartsOn,
+			&i.WarrantyEndsOn,
 			&i.ClientName,
 			&i.ClientSiret,
 			&i.SourceKey,
@@ -589,7 +595,7 @@ func (q *Queries) GetDashboardStats(ctx context.Context, budgetWarning float64) 
 
 const getProject = `-- name: GetProject :one
 SELECT
-    p.id, p.client_id, p.name, p.status, p.progress, p.hours_sold, p.hours_spent, p.starts_on, p.due_on, p.tasks_total, p.tasks_done, p.created_by, p.created_at, p.updated_at, p.deleted_at, p.description, p.priority, p.figma_url, p.prod_url, p.preprod_url, p.deliverables_pending, p.is_internal, p.logo_key, p.repo_url, p.client_actions_pending,
+    p.id, p.client_id, p.name, p.status, p.progress, p.hours_sold, p.hours_spent, p.starts_on, p.due_on, p.tasks_total, p.tasks_done, p.created_by, p.created_at, p.updated_at, p.deleted_at, p.description, p.priority, p.figma_url, p.prod_url, p.preprod_url, p.deliverables_pending, p.is_internal, p.logo_key, p.repo_url, p.client_actions_pending, p.warranty_starts_on, p.warranty_ends_on,
     c.name AS client_name,
     -- L'interlocuteur du projet est le contact principal de son client. Joint
     -- a gauche : un client sans contact ne doit pas faire disparaitre le
@@ -638,6 +644,8 @@ type GetProjectRow struct {
 	LogoKey              *string    `json:"logo_key"`
 	RepoUrl              string     `json:"repo_url"`
 	ClientActionsPending int32      `json:"client_actions_pending"`
+	WarrantyStartsOn     *time.Time `json:"warranty_starts_on"`
+	WarrantyEndsOn       *time.Time `json:"warranty_ends_on"`
 	ClientName           string     `json:"client_name"`
 	ClientContactName    string     `json:"client_contact_name"`
 	ClientContactRole    string     `json:"client_contact_role"`
@@ -674,6 +682,8 @@ func (q *Queries) GetProject(ctx context.Context, arg GetProjectParams) (GetProj
 		&i.LogoKey,
 		&i.RepoUrl,
 		&i.ClientActionsPending,
+		&i.WarrantyStartsOn,
+		&i.WarrantyEndsOn,
 		&i.ClientName,
 		&i.ClientContactName,
 		&i.ClientContactRole,
@@ -684,7 +694,7 @@ func (q *Queries) GetProject(ctx context.Context, arg GetProjectParams) (GetProj
 }
 
 const getProjectByClientAndName = `-- name: GetProjectByClientAndName :one
-SELECT id, client_id, name, status, progress, hours_sold, hours_spent, starts_on, due_on, tasks_total, tasks_done, created_by, created_at, updated_at, deleted_at, description, priority, figma_url, prod_url, preprod_url, deliverables_pending, is_internal, logo_key, repo_url, client_actions_pending FROM projects
+SELECT id, client_id, name, status, progress, hours_sold, hours_spent, starts_on, due_on, tasks_total, tasks_done, created_by, created_at, updated_at, deleted_at, description, priority, figma_url, prod_url, preprod_url, deliverables_pending, is_internal, logo_key, repo_url, client_actions_pending, warranty_starts_on, warranty_ends_on FROM projects
 WHERE client_id = $1 AND lower(name) = lower($2::text) AND deleted_at IS NULL
 ORDER BY created_at, id
 LIMIT 1
@@ -726,6 +736,8 @@ func (q *Queries) GetProjectByClientAndName(ctx context.Context, arg GetProjectB
 		&i.LogoKey,
 		&i.RepoUrl,
 		&i.ClientActionsPending,
+		&i.WarrantyStartsOn,
+		&i.WarrantyEndsOn,
 	)
 	return i, err
 }
@@ -922,7 +934,7 @@ func (q *Queries) ListProjectFiles(ctx context.Context, projectID *uuid.UUID) ([
 
 const listProjects = `-- name: ListProjects :many
 SELECT
-    p.id, p.client_id, p.name, p.status, p.progress, p.hours_sold, p.hours_spent, p.starts_on, p.due_on, p.tasks_total, p.tasks_done, p.created_by, p.created_at, p.updated_at, p.deleted_at, p.description, p.priority, p.figma_url, p.prod_url, p.preprod_url, p.deliverables_pending, p.is_internal, p.logo_key, p.repo_url, p.client_actions_pending,
+    p.id, p.client_id, p.name, p.status, p.progress, p.hours_sold, p.hours_spent, p.starts_on, p.due_on, p.tasks_total, p.tasks_done, p.created_by, p.created_at, p.updated_at, p.deleted_at, p.description, p.priority, p.figma_url, p.prod_url, p.preprod_url, p.deliverables_pending, p.is_internal, p.logo_key, p.repo_url, p.client_actions_pending, p.warranty_starts_on, p.warranty_ends_on,
     c.name AS client_name,
     -- L'etoile est personnelle : elle se lit pour l'appelant, pas dans l'absolu.
     EXISTS (
@@ -1012,6 +1024,8 @@ type ListProjectsRow struct {
 	LogoKey              *string    `json:"logo_key"`
 	RepoUrl              string     `json:"repo_url"`
 	ClientActionsPending int32      `json:"client_actions_pending"`
+	WarrantyStartsOn     *time.Time `json:"warranty_starts_on"`
+	WarrantyEndsOn       *time.Time `json:"warranty_ends_on"`
 	ClientName           string     `json:"client_name"`
 	IsFavorite           bool       `json:"is_favorite"`
 }
@@ -1071,6 +1085,8 @@ func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]L
 			&i.LogoKey,
 			&i.RepoUrl,
 			&i.ClientActionsPending,
+			&i.WarrantyStartsOn,
+			&i.WarrantyEndsOn,
 			&i.ClientName,
 			&i.IsFavorite,
 		); err != nil {
@@ -1249,7 +1265,7 @@ func (q *Queries) SetAttachmentShared(ctx context.Context, arg SetAttachmentShar
 const setProjectLogo = `-- name: SetProjectLogo :one
 UPDATE projects SET logo_key = $1::text, updated_at = now()
 WHERE id = $2 AND deleted_at IS NULL
-RETURNING id, client_id, name, status, progress, hours_sold, hours_spent, starts_on, due_on, tasks_total, tasks_done, created_by, created_at, updated_at, deleted_at, description, priority, figma_url, prod_url, preprod_url, deliverables_pending, is_internal, logo_key, repo_url, client_actions_pending
+RETURNING id, client_id, name, status, progress, hours_sold, hours_spent, starts_on, due_on, tasks_total, tasks_done, created_by, created_at, updated_at, deleted_at, description, priority, figma_url, prod_url, preprod_url, deliverables_pending, is_internal, logo_key, repo_url, client_actions_pending, warranty_starts_on, warranty_ends_on
 `
 
 type SetProjectLogoParams struct {
@@ -1287,6 +1303,8 @@ func (q *Queries) SetProjectLogo(ctx context.Context, arg SetProjectLogoParams) 
 		&i.LogoKey,
 		&i.RepoUrl,
 		&i.ClientActionsPending,
+		&i.WarrantyStartsOn,
+		&i.WarrantyEndsOn,
 	)
 	return i, err
 }
@@ -1337,7 +1355,7 @@ UPDATE projects SET
                        ELSE COALESCE($16::date, due_on) END,
     updated_at  = now()
 WHERE id = $17 AND deleted_at IS NULL
-RETURNING id, client_id, name, status, progress, hours_sold, hours_spent, starts_on, due_on, tasks_total, tasks_done, created_by, created_at, updated_at, deleted_at, description, priority, figma_url, prod_url, preprod_url, deliverables_pending, is_internal, logo_key, repo_url, client_actions_pending
+RETURNING id, client_id, name, status, progress, hours_sold, hours_spent, starts_on, due_on, tasks_total, tasks_done, created_by, created_at, updated_at, deleted_at, description, priority, figma_url, prod_url, preprod_url, deliverables_pending, is_internal, logo_key, repo_url, client_actions_pending, warranty_starts_on, warranty_ends_on
 `
 
 type UpdateProjectParams struct {
@@ -1410,6 +1428,8 @@ func (q *Queries) UpdateProject(ctx context.Context, arg UpdateProjectParams) (P
 		&i.LogoKey,
 		&i.RepoUrl,
 		&i.ClientActionsPending,
+		&i.WarrantyStartsOn,
+		&i.WarrantyEndsOn,
 	)
 	return i, err
 }

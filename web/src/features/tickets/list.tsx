@@ -11,6 +11,7 @@ import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 
+import { WARRANTY_LABEL } from '@/features/acceptance/format'
 import { Avatars, StatusPill } from '@/features/projects/ui'
 import {
   TICKET_PRIORITY,
@@ -108,11 +109,19 @@ const TRACKER: Column = {
   key: 'tracker',
   label: 'Tracker',
   icon: Alert02Icon,
-  width: 'w-[130px] shrink-0',
+  width: 'w-[210px] shrink-0',
   cell: (ticket) => {
     const tracker = TICKET_TRACKER[ticket.tracker]!
+    // Une anomalie ouverte pendant la garantie du dernier PV accepte, ou
+    // apres : la facturation se decide d'un coup d'oeil.
+    const warranty = ticket.warranty === null ? null : WARRANTY_LABEL[ticket.warranty]
 
-    return <StatusPill label={tracker.label} color={tracker.pill.text} pill={tracker.pill} />
+    return (
+      <span className="flex items-center gap-1">
+        <StatusPill label={tracker.label} color={tracker.pill.text} pill={tracker.pill} />
+        {warranty !== null && <StatusPill label={warranty.label} color={warranty.color} pill={warranty.pill} />}
+      </span>
+    )
   },
 }
 

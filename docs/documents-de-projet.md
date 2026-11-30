@@ -270,6 +270,10 @@ CREATE TABLE acceptance_reports (
     warranty_ends_on date,
     reservations_open integer NOT NULL DEFAULT 0,
     closed_at        timestamptz,
+    -- La cloture a ete annoncee a l'equipe et au client. Posee avec closed_at
+    -- sans reserves ou tacite ; par la tache de fond quand la levee de la
+    -- derniere reserve a clos le PV (lot 2).
+    closure_notified_at timestamptz,
     -- PV qui remplace un PV refuse.
     replaces_id      uuid REFERENCES acceptance_reports (id),
     created_by       uuid REFERENCES users (id) ON DELETE SET NULL,
@@ -302,10 +306,13 @@ CREATE INDEX acceptance_reports_pending_idx
     ON acceptance_reports (tacit_due_at) WHERE issued_at IS NOT NULL AND outcome IS NULL;
 
 -- Les livrables recettes, et la version precise.
+-- Un livrable ne se supprime que logiquement : la cascade ne joue qu'avec son
+-- projet (effacement RGPD), et la garde la refuse pour un PV emis hors purge
+-- declaree. Le contenu fige du PV garde la liste.
 CREATE TABLE acceptance_report_items (
     report_id              uuid NOT NULL REFERENCES acceptance_reports (id) ON DELETE CASCADE,
-    deliverable_id         uuid NOT NULL REFERENCES deliverables (id),
-    deliverable_version_id uuid NOT NULL REFERENCES deliverable_versions (id),
+    deliverable_id         uuid NOT NULL REFERENCES deliverables (id) ON DELETE CASCADE,
+    deliverable_version_id uuid NOT NULL REFERENCES deliverable_versions (id) ON DELETE CASCADE,
     position               integer NOT NULL DEFAULT 0,
     PRIMARY KEY (report_id, deliverable_id)
 );
@@ -361,6 +368,15 @@ CREATE TABLE acceptance_report_reminders (
 
    L'empreinte d'un fichier de livrable est calculée à ce moment, en relisant
    le disque local : les versions de livrables n'en ont pas aujourd'hui.
+   Aujourd'hui, l'application ne dépose que des liens comme versions de
+   livrables : le contenu fige alors l'URL, pas ce qu'elle sert. La preuve
+   porte sur « tel lien, à telle date », pas sur le contenu de la
+   préproduction.
+
+   Un livrable qui a reçu une version depuis le brouillon bloque l'émission
+   (409 `DELIVERABLE_CHANGED`) : l'agence réenregistre le brouillon, qui
+   reprend la version courante, plutôt que d'émettre en silence autre chose
+   que ce qu'elle a relu.
 3. **Décision du client** sur le portail : sans réserves, avec réserves (au
    moins une) ou refus (un motif, des points facultatifs). Dans une seule
    transaction :
@@ -398,9 +414,12 @@ quand trois conditions sont réunies :
 
 `decided_at` prend cette date seuil, pas l'heure de passage de la tâche : un
 retard de la tâche ne décale pas la garantie. Les 48 h évitent qu'une
-relance partie en retard tombe la veille de l'échéance. Sans destinataire, la
-relance n'est pas inscrite, donc la recette tacite ne court pas. L'onglet le
-signale à l'équipe.
+relance partie en retard tombe la veille de l'échéance ; de même, deux
+relances ne partent jamais à moins de 24 h d'écart, quand la tâche rattrape
+un arrêt. Sans destinataire, ou sans envoi d'e-mails configuré, la relance
+n'est pas inscrite, donc la recette tacite ne court pas : la trace des envois
+dit ce que le client a reçu, pas ce qu'il aurait pu recevoir. L'écran du PV
+le signale à l'équipe (`tacit_blocked`).
 
 ### 1.4 Avenants (lot 4)
 
