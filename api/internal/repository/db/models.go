@@ -11,6 +11,24 @@ import (
 	uuid "github.com/google/uuid"
 )
 
+type Acknowledgement struct {
+	ID                uuid.UUID  `json:"id"`
+	At                time.Time  `json:"at"`
+	ProjectID         uuid.UUID  `json:"project_id"`
+	DocumentVersionID *uuid.UUID `json:"document_version_id"`
+	Decision          string     `json:"decision"`
+	ContentSha256     []byte     `json:"content_sha256"`
+	Statement         string     `json:"statement"`
+	Input             []byte     `json:"input"`
+	UserID            *uuid.UUID `json:"user_id"`
+	ActorEmail        string     `json:"actor_email"`
+	ActorName         string     `json:"actor_name"`
+	ClientID          *uuid.UUID `json:"client_id"`
+	ClientName        string     `json:"client_name"`
+	Ip                string     `json:"ip"`
+	UserAgent         string     `json:"user_agent"`
+}
+
 type AnalyticsActive struct {
 	WebsiteID  uuid.UUID  `json:"website_id"`
 	Visitors   *int32     `json:"visitors"`
@@ -175,29 +193,30 @@ type BotKey struct {
 }
 
 type Client struct {
-	ID                uuid.UUID  `json:"id"`
-	Name              string     `json:"name"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
-	DeletedAt         *time.Time `json:"deleted_at"`
-	ProjectsActive    int32      `json:"projects_active"`
-	PortalUsers       int32      `json:"portal_users"`
-	PrimaryContactID  *uuid.UUID `json:"primary_contact_id"`
-	Status            string     `json:"status"`
-	AccountManagerID  *uuid.UUID `json:"account_manager_id"`
-	Website           string     `json:"website"`
-	Phone             string     `json:"phone"`
-	Address           string     `json:"address"`
-	PostalCode        string     `json:"postal_code"`
-	City              string     `json:"city"`
-	Country           string     `json:"country"`
-	Siret             string     `json:"siret"`
-	VatNumber         string     `json:"vat_number"`
-	StatusChangedAt   time.Time  `json:"status_changed_at"`
-	Kind              string     `json:"kind"`
-	LegalName         string     `json:"legal_name"`
-	LegalForm         string     `json:"legal_form"`
-	RegistryCheckedAt *time.Time `json:"registry_checked_at"`
+	ID                   uuid.UUID  `json:"id"`
+	Name                 string     `json:"name"`
+	CreatedAt            time.Time  `json:"created_at"`
+	UpdatedAt            time.Time  `json:"updated_at"`
+	DeletedAt            *time.Time `json:"deleted_at"`
+	ProjectsActive       int32      `json:"projects_active"`
+	PortalUsers          int32      `json:"portal_users"`
+	PrimaryContactID     *uuid.UUID `json:"primary_contact_id"`
+	Status               string     `json:"status"`
+	AccountManagerID     *uuid.UUID `json:"account_manager_id"`
+	Website              string     `json:"website"`
+	Phone                string     `json:"phone"`
+	Address              string     `json:"address"`
+	PostalCode           string     `json:"postal_code"`
+	City                 string     `json:"city"`
+	Country              string     `json:"country"`
+	Siret                string     `json:"siret"`
+	VatNumber            string     `json:"vat_number"`
+	StatusChangedAt      time.Time  `json:"status_changed_at"`
+	Kind                 string     `json:"kind"`
+	LegalName            string     `json:"legal_name"`
+	LegalForm            string     `json:"legal_form"`
+	RegistryCheckedAt    *time.Time `json:"registry_checked_at"`
+	PortalActionsPending int32      `json:"portal_actions_pending"`
 }
 
 type ClientActivityMonth struct {
@@ -568,30 +587,31 @@ type Permission struct {
 }
 
 type Project struct {
-	ID                  uuid.UUID  `json:"id"`
-	ClientID            uuid.UUID  `json:"client_id"`
-	Name                string     `json:"name"`
-	Status              string     `json:"status"`
-	Progress            int16      `json:"progress"`
-	HoursSold           float64    `json:"hours_sold"`
-	HoursSpent          float64    `json:"hours_spent"`
-	StartsOn            *time.Time `json:"starts_on"`
-	DueOn               *time.Time `json:"due_on"`
-	TasksTotal          int32      `json:"tasks_total"`
-	TasksDone           int32      `json:"tasks_done"`
-	CreatedBy           *uuid.UUID `json:"created_by"`
-	CreatedAt           time.Time  `json:"created_at"`
-	UpdatedAt           time.Time  `json:"updated_at"`
-	DeletedAt           *time.Time `json:"deleted_at"`
-	Description         string     `json:"description"`
-	Priority            string     `json:"priority"`
-	FigmaUrl            string     `json:"figma_url"`
-	ProdUrl             string     `json:"prod_url"`
-	PreprodUrl          string     `json:"preprod_url"`
-	DeliverablesPending int32      `json:"deliverables_pending"`
-	IsInternal          bool       `json:"is_internal"`
-	LogoKey             *string    `json:"logo_key"`
-	RepoUrl             string     `json:"repo_url"`
+	ID                   uuid.UUID  `json:"id"`
+	ClientID             uuid.UUID  `json:"client_id"`
+	Name                 string     `json:"name"`
+	Status               string     `json:"status"`
+	Progress             int16      `json:"progress"`
+	HoursSold            float64    `json:"hours_sold"`
+	HoursSpent           float64    `json:"hours_spent"`
+	StartsOn             *time.Time `json:"starts_on"`
+	DueOn                *time.Time `json:"due_on"`
+	TasksTotal           int32      `json:"tasks_total"`
+	TasksDone            int32      `json:"tasks_done"`
+	CreatedBy            *uuid.UUID `json:"created_by"`
+	CreatedAt            time.Time  `json:"created_at"`
+	UpdatedAt            time.Time  `json:"updated_at"`
+	DeletedAt            *time.Time `json:"deleted_at"`
+	Description          string     `json:"description"`
+	Priority             string     `json:"priority"`
+	FigmaUrl             string     `json:"figma_url"`
+	ProdUrl              string     `json:"prod_url"`
+	PreprodUrl           string     `json:"preprod_url"`
+	DeliverablesPending  int32      `json:"deliverables_pending"`
+	IsInternal           bool       `json:"is_internal"`
+	LogoKey              *string    `json:"logo_key"`
+	RepoUrl              string     `json:"repo_url"`
+	ClientActionsPending int32      `json:"client_actions_pending"`
 }
 
 type ProjectAnalyticsWebsite struct {
@@ -606,6 +626,36 @@ type ProjectCoolifyApplication struct {
 	ApplicationUuid string    `json:"application_uuid"`
 	Environment     string    `json:"environment"`
 	CreatedAt       time.Time `json:"created_at"`
+}
+
+type ProjectDocument struct {
+	ID               uuid.UUID  `json:"id"`
+	ProjectID        uuid.UUID  `json:"project_id"`
+	Kind             string     `json:"kind"`
+	Title            string     `json:"title"`
+	Expects          string     `json:"expects"`
+	CurrentVersionID *uuid.UUID `json:"current_version_id"`
+	CreatedBy        *uuid.UUID `json:"created_by"`
+	CreatedAt        time.Time  `json:"created_at"`
+	UpdatedAt        time.Time  `json:"updated_at"`
+	DeletedAt        *time.Time `json:"deleted_at"`
+}
+
+type ProjectDocumentVersion struct {
+	ID          uuid.UUID  `json:"id"`
+	DocumentID  uuid.UUID  `json:"document_id"`
+	Numero      *int32     `json:"numero"`
+	Filename    string     `json:"filename"`
+	ContentType string     `json:"content_type"`
+	SizeBytes   int64      `json:"size_bytes"`
+	StorageKey  string     `json:"storage_key"`
+	Sha256      []byte     `json:"sha256"`
+	UploadedBy  *uuid.UUID `json:"uploaded_by"`
+	CreatedAt   time.Time  `json:"created_at"`
+	PublishedAt *time.Time `json:"published_at"`
+	PublishedBy *uuid.UUID `json:"published_by"`
+	FirstReadAt *time.Time `json:"first_read_at"`
+	AcceptedAt  *time.Time `json:"accepted_at"`
 }
 
 type ProjectDomain struct {
@@ -777,22 +827,23 @@ type ReportSetting struct {
 }
 
 type RgpdErasure struct {
-	ID           uuid.UUID  `json:"id"`
-	SubjectType  string     `json:"subject_type"`
-	SubjectID    uuid.UUID  `json:"subject_id"`
-	SubjectLabel string     `json:"subject_label"`
-	Reason       string     `json:"reason"`
-	Status       string     `json:"status"`
-	ScheduledFor time.Time  `json:"scheduled_for"`
-	RequestedBy  *uuid.UUID `json:"requested_by"`
-	CancelledBy  *uuid.UUID `json:"cancelled_by"`
-	CancelledAt  *time.Time `json:"cancelled_at"`
-	ExecutedAt   *time.Time `json:"executed_at"`
-	Summary      []byte     `json:"summary"`
-	Error        string     `json:"error"`
-	PrevDisabled []byte     `json:"prev_disabled"`
-	CreatedAt    time.Time  `json:"created_at"`
-	UpdatedAt    time.Time  `json:"updated_at"`
+	ID                     uuid.UUID  `json:"id"`
+	SubjectType            string     `json:"subject_type"`
+	SubjectID              uuid.UUID  `json:"subject_id"`
+	SubjectLabel           string     `json:"subject_label"`
+	Reason                 string     `json:"reason"`
+	Status                 string     `json:"status"`
+	ScheduledFor           time.Time  `json:"scheduled_for"`
+	RequestedBy            *uuid.UUID `json:"requested_by"`
+	CancelledBy            *uuid.UUID `json:"cancelled_by"`
+	CancelledAt            *time.Time `json:"cancelled_at"`
+	ExecutedAt             *time.Time `json:"executed_at"`
+	Summary                []byte     `json:"summary"`
+	Error                  string     `json:"error"`
+	PrevDisabled           []byte     `json:"prev_disabled"`
+	CreatedAt              time.Time  `json:"created_at"`
+	UpdatedAt              time.Time  `json:"updated_at"`
+	EvidenceOverrideReason string     `json:"evidence_override_reason"`
 }
 
 type RgpdExport struct {

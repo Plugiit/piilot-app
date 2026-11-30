@@ -167,6 +167,7 @@ SELECT
     p.tasks_total,
     p.tasks_done,
     p.deliverables_pending,
+    p.client_actions_pending,
     p.logo_key,
     c.name AS client_name
 FROM users u
@@ -185,18 +186,19 @@ type PortalGetProjectParams struct {
 }
 
 type PortalGetProjectRow struct {
-	ID                  uuid.UUID  `json:"id"`
-	Name                string     `json:"name"`
-	Description         string     `json:"description"`
-	Status              string     `json:"status"`
-	Progress            int16      `json:"progress"`
-	StartsOn            *time.Time `json:"starts_on"`
-	DueOn               *time.Time `json:"due_on"`
-	TasksTotal          int32      `json:"tasks_total"`
-	TasksDone           int32      `json:"tasks_done"`
-	DeliverablesPending int32      `json:"deliverables_pending"`
-	LogoKey             *string    `json:"logo_key"`
-	ClientName          string     `json:"client_name"`
+	ID                   uuid.UUID  `json:"id"`
+	Name                 string     `json:"name"`
+	Description          string     `json:"description"`
+	Status               string     `json:"status"`
+	Progress             int16      `json:"progress"`
+	StartsOn             *time.Time `json:"starts_on"`
+	DueOn                *time.Time `json:"due_on"`
+	TasksTotal           int32      `json:"tasks_total"`
+	TasksDone            int32      `json:"tasks_done"`
+	DeliverablesPending  int32      `json:"deliverables_pending"`
+	ClientActionsPending int32      `json:"client_actions_pending"`
+	LogoKey              *string    `json:"logo_key"`
+	ClientName           string     `json:"client_name"`
 }
 
 // Un projet du client de l'appelant. Aucune ligne s'il appartient a un autre.
@@ -214,6 +216,7 @@ func (q *Queries) PortalGetProject(ctx context.Context, arg PortalGetProjectPara
 		&i.TasksTotal,
 		&i.TasksDone,
 		&i.DeliverablesPending,
+		&i.ClientActionsPending,
 		&i.LogoKey,
 		&i.ClientName,
 	)
@@ -372,6 +375,7 @@ SELECT
     p.tasks_total,
     p.tasks_done,
     p.deliverables_pending,
+    p.client_actions_pending,
     p.logo_key,
     -- La jointure LATERAL rend des nuls quand il n'y a plus de jalon a venir :
     -- le titre devient vide plutot que nul, l'echeance reste nullable.
@@ -402,20 +406,21 @@ LIMIT 100
 `
 
 type PortalListProjectsRow struct {
-	ID                  uuid.UUID  `json:"id"`
-	Name                string     `json:"name"`
-	Description         string     `json:"description"`
-	Status              string     `json:"status"`
-	Progress            int16      `json:"progress"`
-	StartsOn            *time.Time `json:"starts_on"`
-	DueOn               *time.Time `json:"due_on"`
-	TasksTotal          int32      `json:"tasks_total"`
-	TasksDone           int32      `json:"tasks_done"`
-	DeliverablesPending int32      `json:"deliverables_pending"`
-	LogoKey             *string    `json:"logo_key"`
-	NextMilestoneTitle  string     `json:"next_milestone_title"`
-	NextMilestoneDueOn  *time.Time `json:"next_milestone_due_on"`
-	LastActivityAt      time.Time  `json:"last_activity_at"`
+	ID                   uuid.UUID  `json:"id"`
+	Name                 string     `json:"name"`
+	Description          string     `json:"description"`
+	Status               string     `json:"status"`
+	Progress             int16      `json:"progress"`
+	StartsOn             *time.Time `json:"starts_on"`
+	DueOn                *time.Time `json:"due_on"`
+	TasksTotal           int32      `json:"tasks_total"`
+	TasksDone            int32      `json:"tasks_done"`
+	DeliverablesPending  int32      `json:"deliverables_pending"`
+	ClientActionsPending int32      `json:"client_actions_pending"`
+	LogoKey              *string    `json:"logo_key"`
+	NextMilestoneTitle   string     `json:"next_milestone_title"`
+	NextMilestoneDueOn   *time.Time `json:"next_milestone_due_on"`
+	LastActivityAt       time.Time  `json:"last_activity_at"`
 }
 
 // Portail client.
@@ -449,6 +454,7 @@ func (q *Queries) PortalListProjects(ctx context.Context, userID uuid.UUID) ([]P
 			&i.TasksTotal,
 			&i.TasksDone,
 			&i.DeliverablesPending,
+			&i.ClientActionsPending,
 			&i.LogoKey,
 			&i.NextMilestoneTitle,
 			&i.NextMilestoneDueOn,

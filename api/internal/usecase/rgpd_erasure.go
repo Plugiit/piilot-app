@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strings"
 	"time"
 
@@ -121,6 +122,11 @@ type RgpdErasureService struct {
 	mailEnabled bool
 	loginURL    string
 
+	// Duree de conservation des preuves (documents acceptes) : un client qui
+	// en a de plus recentes ne s'efface pas sans motif. Nulle : rien n'est
+	// conserve.
+	evidenceRetention time.Duration
+
 	now func() time.Time
 	// afterStep, nil en production, laisse un test faire echouer une etape
 	// precise pour verifier le retour arriere complet.
@@ -137,6 +143,41 @@ func NewRgpdErasureService(
 		pool: pool, q: db.New(pool), files: files, discord: discord,
 		grace: grace, inactiveAfter: inactiveAfter, log: log, now: time.Now,
 	}
+}
+
+// ErrEvidenceRetained : le client a des preuves sous conservation.
+var ErrEvidenceRetained = &domain.Error{
+	Status: http.StatusConflict, Code: "EVIDENCE_RETAINED",
+	Message: "Ce client a accepté des documents dont la preuve est conservée : l'effacement exige un motif",
+}
+
+// minEvidenceOverrideReason : un motif d'effacement force se lit en clair.
+const minEvidenceOverrideReason = 10
+
+// checkEvidenceAtExecution refuse d'executer l'effacement d'un client qui a
+// acquis, depuis la demande, une preuve sous conservation : un compte reactive
+// ou un nouvel invite a pu accepter un document pendant le delai. Sans motif
+// de forcage, l'effacement echoue et se replanifie a la main.
+func (s *RgpdErasureService) checkEvidenceAtExecution(ctx context.Context, q *db.Queries, e db.RgpdErasure) error {
+	if s.evidenceRetention <= 0 || e.EvidenceOverrideReason != "" {
+		return nil
+	}
+	latest, err := q.LatestClientEvidence(ctx, e.SubjectID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("lecture des preuves : %w", err)
+	}
+	if s.now().Before(latest.Add(s.evidenceRetention)) {
+		return fmt.Errorf("le client a des preuves sous conservation depuis la demande : effacement refuse sans motif")
+	}
+	return nil
+}
+
+// SetEvidenceRetention fixe la duree de conservation des preuves.
+func (s *RgpdErasureService) SetEvidenceRetention(d time.Duration) {
+	s.evidenceRetention = d
 }
 
 // SetNotice active le preavis par e-mail des comptes inactifs. loginURL : la
@@ -172,11 +213,25 @@ func rgpdErasureItemOf(e db.RgpdErasure) RgpdErasureItem {
 // admin. Les comptes concernes sont desactives tout de suite, leurs sessions
 // fermees ; l'effacement lui-meme n'a lieu qu'a l'echeance.
 func (s *RgpdErasureService) Request(ctx context.Context, actor *uuid.UUID, subjectType string, subjectID uuid.UUID) (RgpdErasureItem, error) {
-	return s.request(ctx, actor, subjectType, subjectID, RgpdReasonRequest)
+	return s.request(ctx, actor, subjectType, subjectID, RgpdReasonRequest, "")
+}
+
+// RequestOverridingEvidence planifie l'effacement d'un client malgre les
+// preuves qu'il faudrait conserver. Le motif est garde avec la demande.
+func (s *RgpdErasureService) RequestOverridingEvidence(
+	ctx context.Context, actor *uuid.UUID, subjectType string, subjectID uuid.UUID, reason string,
+) (RgpdErasureItem, error) {
+	reason = strings.TrimSpace(reason)
+	if len([]rune(reason)) < minEvidenceOverrideReason {
+		return RgpdErasureItem{}, domain.ErrValidation.WithDetails(map[string]any{
+			"evidence_override_reason": fmt.Sprintf("Le motif compte au moins %d caractères", minEvidenceOverrideReason),
+		})
+	}
+	return s.request(ctx, actor, subjectType, subjectID, RgpdReasonRequest, reason)
 }
 
 func (s *RgpdErasureService) request(
-	ctx context.Context, actor *uuid.UUID, subjectType string, subjectID uuid.UUID, reason string,
+	ctx context.Context, actor *uuid.UUID, subjectType string, subjectID uuid.UUID, reason, evidenceOverride string,
 ) (RgpdErasureItem, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -238,6 +293,24 @@ func (s *RgpdErasureService) request(
 
 		label = c.Name
 
+		// Des documents acceptes il y a moins que la duree de conservation :
+		// leur preuve sert a defendre les droits de l'agence (art. 17-3-e).
+		// L'effacement n'a lieu qu'avec un motif ecrit.
+		if s.evidenceRetention > 0 && evidenceOverride == "" {
+			latest, err := q.LatestClientEvidence(ctx, subjectID)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return RgpdErasureItem{}, fmt.Errorf("lecture des preuves : %w", err)
+			}
+			if err == nil {
+				until := latest.Add(s.evidenceRetention)
+				if s.now().Before(until) {
+					return RgpdErasureItem{}, ErrEvidenceRetained.WithDetails(map[string]any{
+						"retained_until": until.UTC().Format(time.RFC3339),
+					})
+				}
+			}
+		}
+
 		users, err := q.ListClientUsersForErasure(ctx, &subjectID)
 		if err != nil {
 			return RgpdErasureItem{}, fmt.Errorf("lecture des comptes du portail : %w", err)
@@ -265,6 +338,7 @@ func (s *RgpdErasureService) request(
 	e, err := q.CreateRgpdErasure(ctx, db.CreateRgpdErasureParams{
 		SubjectType: subjectType, SubjectID: subjectID, SubjectLabel: truncateRunes(label, 200), Reason: reason,
 		ScheduledFor: s.now().Add(s.grace), RequestedBy: actor, PrevDisabled: prevJSON,
+		EvidenceOverrideReason: evidenceOverride,
 	})
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -644,7 +718,9 @@ func (s *RgpdErasureService) run(ctx context.Context, tx pgx.Tx, q *db.Queries, 
 	case RgpdSubjectUser:
 		res, err = s.eraseUser(ctx, tx, q, e.SubjectID, false)
 	case RgpdSubjectClient:
-		res, err = s.eraseClient(ctx, tx, q, e.SubjectID)
+		if err = s.checkEvidenceAtExecution(ctx, q, e); err == nil {
+			res, err = s.eraseClient(ctx, tx, q, e.SubjectID)
+		}
 	default:
 		err = fmt.Errorf("type de sujet inconnu %q", e.SubjectType)
 	}
@@ -912,6 +988,18 @@ func (s *RgpdErasureService) eraseClient(ctx context.Context, tx pgx.Tx, q *db.Q
 		return nil, fmt.Errorf("contacts : %w", err)
 	}
 
+	// Les preuves partent avec le client : les gardes des documents publies et
+	// des accuses ne laissent passer qu'une transaction qui le declare, et les
+	// accuses, sans cascade, s'effacent avant les projets.
+	if err := q.SetEvidencePurge(ctx); err != nil {
+		return nil, fmt.Errorf("declaration de l'effacement des preuves : %w", err)
+	}
+	if n, err = q.EraseDeleteClientAcknowledgements(ctx, clientID); err != nil {
+		return nil, fmt.Errorf("accuses : %w", err)
+	}
+
+	res.add("acknowledgements", n)
+
 	if _, err = q.EraseDeleteClientProjects(ctx, clientID); err != nil {
 		return nil, fmt.Errorf("projets : %w", err)
 	}
@@ -950,7 +1038,7 @@ func (s *RgpdErasureService) ScheduleInactive(ctx context.Context) (int, error) 
 		planned := 0
 
 		for _, r := range rows {
-			_, err := s.request(ctx, nil, RgpdSubjectUser, r.ID, RgpdReasonInactivity)
+			_, err := s.request(ctx, nil, RgpdSubjectUser, r.ID, RgpdReasonInactivity, "")
 
 			var de *domain.Error
 

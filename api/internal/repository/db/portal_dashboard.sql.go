@@ -221,6 +221,55 @@ func (q *Queries) PortalPendingDeliverables(ctx context.Context, clientID uuid.U
 	return items, nil
 }
 
+const portalPendingDocuments = `-- name: PortalPendingDocuments :many
+SELECT d.id, d.title, d.expects, v.published_at, p.id AS project_id, p.name AS project_name
+FROM project_documents d
+JOIN project_document_versions v ON v.id = d.current_version_id
+JOIN projects p ON p.id = d.project_id AND p.deleted_at IS NULL AND NOT p.is_internal
+WHERE p.client_id = $1 AND d.deleted_at IS NULL
+  AND CASE d.expects WHEN 'acceptation' THEN v.accepted_at IS NULL ELSE v.first_read_at IS NULL END
+ORDER BY v.published_at, d.id
+LIMIT 20
+`
+
+type PortalPendingDocumentsRow struct {
+	ID          uuid.UUID  `json:"id"`
+	Title       string     `json:"title"`
+	Expects     string     `json:"expects"`
+	PublishedAt *time.Time `json:"published_at"`
+	ProjectID   uuid.UUID  `json:"project_id"`
+	ProjectName string     `json:"project_name"`
+}
+
+// Les documents qui attendent le geste prevu du client (lecture ou
+// acceptation), du plus ancien au plus recent : des actions requises.
+func (q *Queries) PortalPendingDocuments(ctx context.Context, clientID uuid.UUID) ([]PortalPendingDocumentsRow, error) {
+	rows, err := q.db.Query(ctx, portalPendingDocuments, clientID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PortalPendingDocumentsRow{}
+	for rows.Next() {
+		var i PortalPendingDocumentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.Expects,
+			&i.PublishedAt,
+			&i.ProjectID,
+			&i.ProjectName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const portalProjectTickets = `-- name: PortalProjectTickets :many
 SELECT t.id, t.numero, t.subject, t.status, t.created_at, t.updated_at
 FROM tickets t

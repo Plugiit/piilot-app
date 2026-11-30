@@ -130,6 +130,8 @@ services:
       BACKUP_STALE_AFTER: ${BACKUP_STALE_AFTER:-36h}
       # Duree de conservation du journal d'audit.
       AUDIT_RETENTION: ${AUDIT_RETENTION:-8760h}
+      # Conservation des preuves des documents de projet (six ans).
+      EVIDENCE_RETENTION: ${EVIDENCE_RETENTION:-52560h}
       # Fuseau de l'agence (IANA) : « aujourd'hui », les semaines, les mois,
       # les dates des e-mails et des exports.
       APP_TIMEZONE: ${APP_TIMEZONE:-Europe/Paris}

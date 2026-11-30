@@ -119,12 +119,21 @@ var auditRules = map[string]auditRule{
 	"GET /api/v1/admin/exports/:entity":                         {action: "export.csv", target: "entity", param: "entity"},
 	"POST /api/v1/admin/rgpd/exports":                           {action: "rgpd.export_requested", target: "rgpd_export", fields: []string{"subject_type", "subject_id"}},
 	"GET /api/v1/admin/rgpd/exports/:id/download":               {action: "rgpd.export_downloaded", target: "rgpd_export", param: "id"},
-	"POST /api/v1/admin/rgpd/erasures":                          {action: "rgpd.erasure_requested", target: "rgpd_erasure", fields: []string{"subject_type", "subject_id"}},
+	"POST /api/v1/admin/rgpd/erasures":                          {action: "rgpd.erasure_requested", target: "rgpd_erasure", fields: []string{"subject_type", "subject_id", "evidence_override_reason"}},
 	"POST /api/v1/admin/rgpd/erasures/:id/cancel":               {action: "rgpd.erasure_cancelled", target: "rgpd_erasure", param: "id"},
 	"GET /api/v1/admin/audit/export":                            {action: "export.audit", query: true},
 	"GET /api/v1/client/files/:id":                              {action: "portal.file_downloaded", target: "file", param: "id"},
 	"POST /api/v1/client/deliverables/:id/decision":             {action: "portal.deliverable_decided", target: "deliverable", param: "id", fields: []string{"decision"}},
 	"POST /api/v1/public/deliverables/:id/review":               {action: "portal.deliverable_decided_by_link", target: "deliverable", param: "id", fields: []string{"decision"}},
+	// Documents de projet. Le journal double les accuses, il ne les remplace
+	// pas : la preuve vit dans acknowledgements, qui n'est pas purgee.
+	"POST /api/v1/admin/projects/:id/documents":                  {action: "document.created", target: "project", param: "id"},
+	"POST /api/v1/admin/document-versions/:id/publish":           {action: "document.published", target: "document_version", param: "id"},
+	"DELETE /api/v1/admin/documents/:id":                         {action: "document.deleted", target: "document", param: "id"},
+	"DELETE /api/v1/admin/document-versions/:id":                 {action: "document.draft_deleted", target: "document_version", param: "id"},
+	"GET /api/v1/admin/projects/:id/documents/evidence":          {action: "export.document_evidence", target: "project", param: "id"},
+	"GET /api/v1/client/document-versions/:id/file":              {action: "portal.document_downloaded", target: "document_version", param: "id"},
+	"POST /api/v1/client/document-versions/:id/acknowledgements": {action: "portal.document_acknowledged", target: "document_version", param: "id", fields: []string{"decision"}},
 }
 
 // Middleware ecrit au journal ce que la table ci-dessus decrit, une fois la

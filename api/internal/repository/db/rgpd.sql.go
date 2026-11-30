@@ -374,6 +374,47 @@ func (q *Queries) MarkRgpdExportExpired(ctx context.Context, id uuid.UUID) error
 	return err
 }
 
+const rgpdClientAcknowledgements = `-- name: RgpdClientAcknowledgements :many
+SELECT a.id AS id, (to_jsonb(a) || jsonb_build_object('content_sha256', encode(a.content_sha256, 'hex')))::jsonb AS data
+FROM acknowledgements a
+WHERE a.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = $1::uuid)
+  AND a.id > $2::uuid
+ORDER BY a.id
+LIMIT $3
+`
+
+type RgpdClientAcknowledgementsParams struct {
+	Subject  uuid.UUID `json:"subject"`
+	After    uuid.UUID `json:"after"`
+	PageSize int32     `json:"page_size"`
+}
+
+type RgpdClientAcknowledgementsRow struct {
+	ID   uuid.UUID `json:"id"`
+	Data []byte    `json:"data"`
+}
+
+// Client : les accuses donnes sur ses projets.
+func (q *Queries) RgpdClientAcknowledgements(ctx context.Context, arg RgpdClientAcknowledgementsParams) ([]RgpdClientAcknowledgementsRow, error) {
+	rows, err := q.db.Query(ctx, rgpdClientAcknowledgements, arg.Subject, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RgpdClientAcknowledgementsRow{}
+	for rows.Next() {
+		var i RgpdClientAcknowledgementsRow
+		if err := rows.Scan(&i.ID, &i.Data); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const rgpdClientAttachments = `-- name: RgpdClientAttachments :many
 SELECT a.id AS id, (to_jsonb(a) - 'storage_key'::text)::jsonb AS data
 FROM attachments a
@@ -536,6 +577,89 @@ func (q *Queries) RgpdClientDeliverables(ctx context.Context, arg RgpdClientDeli
 	return items, nil
 }
 
+const rgpdClientDocumentVersions = `-- name: RgpdClientDocumentVersions :many
+SELECT v.id AS id, (to_jsonb(v) - 'storage_key'::text || jsonb_build_object('sha256', encode(v.sha256, 'hex')))::jsonb AS data
+FROM project_document_versions v
+JOIN project_documents d ON d.id = v.document_id
+WHERE d.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = $1::uuid)
+  AND v.id > $2::uuid
+ORDER BY v.id
+LIMIT $3
+`
+
+type RgpdClientDocumentVersionsParams struct {
+	Subject  uuid.UUID `json:"subject"`
+	After    uuid.UUID `json:"after"`
+	PageSize int32     `json:"page_size"`
+}
+
+type RgpdClientDocumentVersionsRow struct {
+	ID   uuid.UUID `json:"id"`
+	Data []byte    `json:"data"`
+}
+
+// Client : les versions de ces documents, empreinte comprise.
+func (q *Queries) RgpdClientDocumentVersions(ctx context.Context, arg RgpdClientDocumentVersionsParams) ([]RgpdClientDocumentVersionsRow, error) {
+	rows, err := q.db.Query(ctx, rgpdClientDocumentVersions, arg.Subject, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RgpdClientDocumentVersionsRow{}
+	for rows.Next() {
+		var i RgpdClientDocumentVersionsRow
+		if err := rows.Scan(&i.ID, &i.Data); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const rgpdClientDocuments = `-- name: RgpdClientDocuments :many
+SELECT d.id AS id, to_jsonb(d)::jsonb AS data
+FROM project_documents d
+WHERE d.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = $1::uuid)
+  AND d.id > $2::uuid
+ORDER BY d.id
+LIMIT $3
+`
+
+type RgpdClientDocumentsParams struct {
+	Subject  uuid.UUID `json:"subject"`
+	After    uuid.UUID `json:"after"`
+	PageSize int32     `json:"page_size"`
+}
+
+type RgpdClientDocumentsRow struct {
+	ID   uuid.UUID `json:"id"`
+	Data []byte    `json:"data"`
+}
+
+// Client : les documents de ses projets.
+func (q *Queries) RgpdClientDocuments(ctx context.Context, arg RgpdClientDocumentsParams) ([]RgpdClientDocumentsRow, error) {
+	rows, err := q.db.Query(ctx, rgpdClientDocuments, arg.Subject, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RgpdClientDocumentsRow{}
+	for rows.Next() {
+		var i RgpdClientDocumentsRow
+		if err := rows.Scan(&i.ID, &i.Data); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const rgpdClientFiles = `-- name: RgpdClientFiles :many
 SELECT f.id, f.filename, f.storage_key FROM (
     SELECT a.id, a.filename, a.storage_key FROM attachments a WHERE (a.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = $1::uuid)
@@ -545,6 +669,13 @@ SELECT f.id, f.filename, f.storage_key FROM (
     SELECT p.id, ('logo-' || p.id::text) AS filename, p.logo_key AS storage_key
     FROM projects p
     WHERE p.client_id = $1::uuid AND p.logo_key IS NOT NULL AND p.logo_key <> ''
+    UNION ALL
+    -- Les versions des documents de projet, brouillons compris.
+    SELECT v.id, v.filename, v.storage_key
+    FROM project_document_versions v
+    JOIN project_documents d ON d.id = v.document_id
+    JOIN projects p ON p.id = d.project_id
+    WHERE p.client_id = $1::uuid
 ) f
 WHERE f.id > $2::uuid
 ORDER BY f.id
@@ -564,7 +695,7 @@ type RgpdClientFilesRow struct {
 }
 
 // Client : TOUS les fichiers du client (pieces jointes des projets, des taches
-// et des tickets, plus le logo de chaque projet). Source unique : l'archive
+// et des tickets, logo de chaque projet, versions des documents de projet). Source unique : l'archive
 // d'export les ajoute, et l'effacement releve ses cles ici pour les supprimer.
 func (q *Queries) RgpdClientFiles(ctx context.Context, arg RgpdClientFilesParams) ([]RgpdClientFilesRow, error) {
 	rows, err := q.db.Query(ctx, rgpdClientFiles, arg.Subject, arg.After, arg.PageSize)
@@ -994,6 +1125,46 @@ func (q *Queries) RgpdClientTimeEntries(ctx context.Context, arg RgpdClientTimeE
 	items := []RgpdClientTimeEntriesRow{}
 	for rows.Next() {
 		var i RgpdClientTimeEntriesRow
+		if err := rows.Scan(&i.ID, &i.Data); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const rgpdUserAcknowledgements = `-- name: RgpdUserAcknowledgements :many
+SELECT a.id AS id, (to_jsonb(a) || jsonb_build_object('content_sha256', encode(a.content_sha256, 'hex')))::jsonb AS data
+FROM acknowledgements a
+WHERE a.user_id = $1::uuid AND a.id > $2::uuid
+ORDER BY a.id
+LIMIT $3
+`
+
+type RgpdUserAcknowledgementsParams struct {
+	Subject  uuid.UUID `json:"subject"`
+	After    uuid.UUID `json:"after"`
+	PageSize int32     `json:"page_size"`
+}
+
+type RgpdUserAcknowledgementsRow struct {
+	ID   uuid.UUID `json:"id"`
+	Data []byte    `json:"data"`
+}
+
+// Compte : les accuses qu'il a donnes.
+func (q *Queries) RgpdUserAcknowledgements(ctx context.Context, arg RgpdUserAcknowledgementsParams) ([]RgpdUserAcknowledgementsRow, error) {
+	rows, err := q.db.Query(ctx, rgpdUserAcknowledgements, arg.Subject, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RgpdUserAcknowledgementsRow{}
+	for rows.Next() {
+		var i RgpdUserAcknowledgementsRow
 		if err := rows.Scan(&i.ID, &i.Data); err != nil {
 			return nil, err
 		}

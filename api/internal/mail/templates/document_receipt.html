@@ -1,0 +1,7 @@
+{{define "content"}}<p style="margin:0 0 12px 0;font-size:15px;line-height:1.6;">Bonjour{{if .Firstname}} {{.Firstname}}{{end}},</p>
+<p style="margin:0 0 12px 0;font-size:15px;line-height:1.6;">Vous avez accepté le {{.Expires}} le document <strong>{{.Document}}</strong>, version {{.Version}}, du projet {{.ProjectName}}.</p>
+<p style="margin:0 0 4px 0;font-size:13px;line-height:1.6;color:#73757c;">Empreinte SHA-256 du fichier accepté :</p>
+<p style="margin:0 0 12px 0;font-size:13px;line-height:1.6;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;word-break:break-all;">{{.Fingerprint}}</p>
+<p style="margin:0 0 12px 0;font-size:15px;line-height:1.6;">Cette empreinte identifie le fichier de manière unique : tout fichier qui la reproduit est celui que vous avez accepté. Conservez cet e-mail.</p>
+{{template "button" .}}
+<p style="margin:0;font-size:13px;line-height:1.6;color:#73757c;">Vous recevez cet e-mail parce que vous venez d’accepter un document dans Piilot.</p>{{end}}

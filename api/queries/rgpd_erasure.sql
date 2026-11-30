@@ -3,10 +3,10 @@
 -- alimente le resume de l'effacement, qui ne contient ni nom ni adresse.
 
 -- name: CreateRgpdErasure :one
-INSERT INTO rgpd_erasures (subject_type, subject_id, subject_label, reason, scheduled_for, requested_by, prev_disabled)
+INSERT INTO rgpd_erasures (subject_type, subject_id, subject_label, reason, scheduled_for, requested_by, prev_disabled, evidence_override_reason)
 VALUES (
     sqlc.arg('subject_type'), sqlc.arg('subject_id'), sqlc.arg('subject_label'), sqlc.arg('reason'),
-    sqlc.arg('scheduled_for'), sqlc.narg('requested_by'), sqlc.narg('prev_disabled')
+    sqlc.arg('scheduled_for'), sqlc.narg('requested_by'), sqlc.narg('prev_disabled'), sqlc.arg('evidence_override_reason')
 )
 RETURNING *;
 

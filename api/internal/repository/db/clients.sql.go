@@ -67,7 +67,7 @@ func (q *Queries) CountProjectsOfClient(ctx context.Context, clientID uuid.UUID)
 const createClient = `-- name: CreateClient :one
 INSERT INTO clients (name)
 VALUES ($1)
-RETURNING id, name, created_at, updated_at, deleted_at, projects_active, portal_users, primary_contact_id, status, account_manager_id, website, phone, address, postal_code, city, country, siret, vat_number, status_changed_at, kind, legal_name, legal_form, registry_checked_at
+RETURNING id, name, created_at, updated_at, deleted_at, projects_active, portal_users, primary_contact_id, status, account_manager_id, website, phone, address, postal_code, city, country, siret, vat_number, status_changed_at, kind, legal_name, legal_form, registry_checked_at, portal_actions_pending
 `
 
 // Le client naît sans interlocuteur : ses contacts sont crees ensuite, et la
@@ -99,6 +99,7 @@ func (q *Queries) CreateClient(ctx context.Context, name string) (Client, error)
 		&i.LegalName,
 		&i.LegalForm,
 		&i.RegistryCheckedAt,
+		&i.PortalActionsPending,
 	)
 	return i, err
 }
@@ -114,7 +115,7 @@ VALUES (
     $9, $10, $11,
     CASE WHEN $12::boolean THEN now() END
 )
-RETURNING id, name, created_at, updated_at, deleted_at, projects_active, portal_users, primary_contact_id, status, account_manager_id, website, phone, address, postal_code, city, country, siret, vat_number, status_changed_at, kind, legal_name, legal_form, registry_checked_at
+RETURNING id, name, created_at, updated_at, deleted_at, projects_active, portal_users, primary_contact_id, status, account_manager_id, website, phone, address, postal_code, city, country, siret, vat_number, status_changed_at, kind, legal_name, legal_form, registry_checked_at, portal_actions_pending
 `
 
 type CreateCrmClientParams struct {
@@ -175,6 +176,7 @@ func (q *Queries) CreateCrmClient(ctx context.Context, arg CreateCrmClientParams
 		&i.LegalName,
 		&i.LegalForm,
 		&i.RegistryCheckedAt,
+		&i.PortalActionsPending,
 	)
 	return i, err
 }
@@ -189,7 +191,7 @@ VALUES (
     $5, $6, $7, $8,
     $9, $10, $11, $12, $13
 )
-RETURNING id, name, created_at, updated_at, deleted_at, projects_active, portal_users, primary_contact_id, status, account_manager_id, website, phone, address, postal_code, city, country, siret, vat_number, status_changed_at, kind, legal_name, legal_form, registry_checked_at
+RETURNING id, name, created_at, updated_at, deleted_at, projects_active, portal_users, primary_contact_id, status, account_manager_id, website, phone, address, postal_code, city, country, siret, vat_number, status_changed_at, kind, legal_name, legal_form, registry_checked_at, portal_actions_pending
 `
 
 type CreateImportedClientParams struct {
@@ -251,13 +253,14 @@ func (q *Queries) CreateImportedClient(ctx context.Context, arg CreateImportedCl
 		&i.LegalName,
 		&i.LegalForm,
 		&i.RegistryCheckedAt,
+		&i.PortalActionsPending,
 	)
 	return i, err
 }
 
 const exportClientsAfter = `-- name: ExportClientsAfter :many
 SELECT
-    c.id, c.name, c.created_at, c.updated_at, c.deleted_at, c.projects_active, c.portal_users, c.primary_contact_id, c.status, c.account_manager_id, c.website, c.phone, c.address, c.postal_code, c.city, c.country, c.siret, c.vat_number, c.status_changed_at, c.kind, c.legal_name, c.legal_form, c.registry_checked_at,
+    c.id, c.name, c.created_at, c.updated_at, c.deleted_at, c.projects_active, c.portal_users, c.primary_contact_id, c.status, c.account_manager_id, c.website, c.phone, c.address, c.postal_code, c.city, c.country, c.siret, c.vat_number, c.status_changed_at, c.kind, c.legal_name, c.legal_form, c.registry_checked_at, c.portal_actions_pending,
     coalesce((
         SELECT substr(k.source_key, 5) FROM import_keys k
         WHERE k.entity = 'clients' AND k.entity_id = c.id AND k.source_key LIKE 'ext:%'
@@ -275,30 +278,31 @@ type ExportClientsAfterParams struct {
 }
 
 type ExportClientsAfterRow struct {
-	ID                uuid.UUID  `json:"id"`
-	Name              string     `json:"name"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
-	DeletedAt         *time.Time `json:"deleted_at"`
-	ProjectsActive    int32      `json:"projects_active"`
-	PortalUsers       int32      `json:"portal_users"`
-	PrimaryContactID  *uuid.UUID `json:"primary_contact_id"`
-	Status            string     `json:"status"`
-	AccountManagerID  *uuid.UUID `json:"account_manager_id"`
-	Website           string     `json:"website"`
-	Phone             string     `json:"phone"`
-	Address           string     `json:"address"`
-	PostalCode        string     `json:"postal_code"`
-	City              string     `json:"city"`
-	Country           string     `json:"country"`
-	Siret             string     `json:"siret"`
-	VatNumber         string     `json:"vat_number"`
-	StatusChangedAt   time.Time  `json:"status_changed_at"`
-	Kind              string     `json:"kind"`
-	LegalName         string     `json:"legal_name"`
-	LegalForm         string     `json:"legal_form"`
-	RegistryCheckedAt *time.Time `json:"registry_checked_at"`
-	SourceKey         string     `json:"source_key"`
+	ID                   uuid.UUID  `json:"id"`
+	Name                 string     `json:"name"`
+	CreatedAt            time.Time  `json:"created_at"`
+	UpdatedAt            time.Time  `json:"updated_at"`
+	DeletedAt            *time.Time `json:"deleted_at"`
+	ProjectsActive       int32      `json:"projects_active"`
+	PortalUsers          int32      `json:"portal_users"`
+	PrimaryContactID     *uuid.UUID `json:"primary_contact_id"`
+	Status               string     `json:"status"`
+	AccountManagerID     *uuid.UUID `json:"account_manager_id"`
+	Website              string     `json:"website"`
+	Phone                string     `json:"phone"`
+	Address              string     `json:"address"`
+	PostalCode           string     `json:"postal_code"`
+	City                 string     `json:"city"`
+	Country              string     `json:"country"`
+	Siret                string     `json:"siret"`
+	VatNumber            string     `json:"vat_number"`
+	StatusChangedAt      time.Time  `json:"status_changed_at"`
+	Kind                 string     `json:"kind"`
+	LegalName            string     `json:"legal_name"`
+	LegalForm            string     `json:"legal_form"`
+	RegistryCheckedAt    *time.Time `json:"registry_checked_at"`
+	PortalActionsPending int32      `json:"portal_actions_pending"`
+	SourceKey            string     `json:"source_key"`
 }
 
 // Une page de l'export CSV, par cle : pas d'OFFSET, la page ne bouge pas si
@@ -337,6 +341,7 @@ func (q *Queries) ExportClientsAfter(ctx context.Context, arg ExportClientsAfter
 			&i.LegalName,
 			&i.LegalForm,
 			&i.RegistryCheckedAt,
+			&i.PortalActionsPending,
 			&i.SourceKey,
 		); err != nil {
 			return nil, err
@@ -350,7 +355,7 @@ func (q *Queries) ExportClientsAfter(ctx context.Context, arg ExportClientsAfter
 }
 
 const getClientByID = `-- name: GetClientByID :one
-SELECT id, name, created_at, updated_at, deleted_at, projects_active, portal_users, primary_contact_id, status, account_manager_id, website, phone, address, postal_code, city, country, siret, vat_number, status_changed_at, kind, legal_name, legal_form, registry_checked_at FROM clients
+SELECT id, name, created_at, updated_at, deleted_at, projects_active, portal_users, primary_contact_id, status, account_manager_id, website, phone, address, postal_code, city, country, siret, vat_number, status_changed_at, kind, legal_name, legal_form, registry_checked_at, portal_actions_pending FROM clients
 WHERE id = $1 AND deleted_at IS NULL
 `
 
@@ -381,12 +386,13 @@ func (q *Queries) GetClientByID(ctx context.Context, id uuid.UUID) (Client, erro
 		&i.LegalName,
 		&i.LegalForm,
 		&i.RegistryCheckedAt,
+		&i.PortalActionsPending,
 	)
 	return i, err
 }
 
 const getClientByName = `-- name: GetClientByName :one
-SELECT id, name, created_at, updated_at, deleted_at, projects_active, portal_users, primary_contact_id, status, account_manager_id, website, phone, address, postal_code, city, country, siret, vat_number, status_changed_at, kind, legal_name, legal_form, registry_checked_at FROM clients
+SELECT id, name, created_at, updated_at, deleted_at, projects_active, portal_users, primary_contact_id, status, account_manager_id, website, phone, address, postal_code, city, country, siret, vat_number, status_changed_at, kind, legal_name, legal_form, registry_checked_at, portal_actions_pending FROM clients
 WHERE lower(name) = lower($1::text) AND deleted_at IS NULL
 `
 
@@ -419,12 +425,13 @@ func (q *Queries) GetClientByName(ctx context.Context, name string) (Client, err
 		&i.LegalName,
 		&i.LegalForm,
 		&i.RegistryCheckedAt,
+		&i.PortalActionsPending,
 	)
 	return i, err
 }
 
 const getClientBySiret = `-- name: GetClientBySiret :one
-SELECT id, name, created_at, updated_at, deleted_at, projects_active, portal_users, primary_contact_id, status, account_manager_id, website, phone, address, postal_code, city, country, siret, vat_number, status_changed_at, kind, legal_name, legal_form, registry_checked_at FROM clients
+SELECT id, name, created_at, updated_at, deleted_at, projects_active, portal_users, primary_contact_id, status, account_manager_id, website, phone, address, postal_code, city, country, siret, vat_number, status_changed_at, kind, legal_name, legal_form, registry_checked_at, portal_actions_pending FROM clients
 WHERE siret = $1::text AND siret <> '' AND deleted_at IS NULL
 LIMIT 1
 `
@@ -458,13 +465,14 @@ func (q *Queries) GetClientBySiret(ctx context.Context, siret string) (Client, e
 		&i.LegalName,
 		&i.LegalForm,
 		&i.RegistryCheckedAt,
+		&i.PortalActionsPending,
 	)
 	return i, err
 }
 
 const getCrmClient = `-- name: GetCrmClient :one
 SELECT
-    c.id, c.name, c.created_at, c.updated_at, c.deleted_at, c.projects_active, c.portal_users, c.primary_contact_id, c.status, c.account_manager_id, c.website, c.phone, c.address, c.postal_code, c.city, c.country, c.siret, c.vat_number, c.status_changed_at, c.kind, c.legal_name, c.legal_form, c.registry_checked_at,
+    c.id, c.name, c.created_at, c.updated_at, c.deleted_at, c.projects_active, c.portal_users, c.primary_contact_id, c.status, c.account_manager_id, c.website, c.phone, c.address, c.postal_code, c.city, c.country, c.siret, c.vat_number, c.status_changed_at, c.kind, c.legal_name, c.legal_form, c.registry_checked_at, c.portal_actions_pending,
     ct.id                      AS contact_id,
     coalesce(ct.firstname, '') AS contact_firstname,
     coalesce(ct.lastname, '')  AS contact_lastname,
@@ -484,38 +492,39 @@ WHERE c.id = $1 AND c.deleted_at IS NULL
 `
 
 type GetCrmClientRow struct {
-	ID                uuid.UUID  `json:"id"`
-	Name              string     `json:"name"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
-	DeletedAt         *time.Time `json:"deleted_at"`
-	ProjectsActive    int32      `json:"projects_active"`
-	PortalUsers       int32      `json:"portal_users"`
-	PrimaryContactID  *uuid.UUID `json:"primary_contact_id"`
-	Status            string     `json:"status"`
-	AccountManagerID  *uuid.UUID `json:"account_manager_id"`
-	Website           string     `json:"website"`
-	Phone             string     `json:"phone"`
-	Address           string     `json:"address"`
-	PostalCode        string     `json:"postal_code"`
-	City              string     `json:"city"`
-	Country           string     `json:"country"`
-	Siret             string     `json:"siret"`
-	VatNumber         string     `json:"vat_number"`
-	StatusChangedAt   time.Time  `json:"status_changed_at"`
-	Kind              string     `json:"kind"`
-	LegalName         string     `json:"legal_name"`
-	LegalForm         string     `json:"legal_form"`
-	RegistryCheckedAt *time.Time `json:"registry_checked_at"`
-	ContactID         *uuid.UUID `json:"contact_id"`
-	ContactFirstname  string     `json:"contact_firstname"`
-	ContactLastname   string     `json:"contact_lastname"`
-	ContactRole       string     `json:"contact_role"`
-	ContactEmail      *string    `json:"contact_email"`
-	ManagerFirstname  *string    `json:"manager_firstname"`
-	ManagerLastname   *string    `json:"manager_lastname"`
-	ManagerAvatarUrl  *string    `json:"manager_avatar_url"`
-	ContactsCount     int64      `json:"contacts_count"`
+	ID                   uuid.UUID  `json:"id"`
+	Name                 string     `json:"name"`
+	CreatedAt            time.Time  `json:"created_at"`
+	UpdatedAt            time.Time  `json:"updated_at"`
+	DeletedAt            *time.Time `json:"deleted_at"`
+	ProjectsActive       int32      `json:"projects_active"`
+	PortalUsers          int32      `json:"portal_users"`
+	PrimaryContactID     *uuid.UUID `json:"primary_contact_id"`
+	Status               string     `json:"status"`
+	AccountManagerID     *uuid.UUID `json:"account_manager_id"`
+	Website              string     `json:"website"`
+	Phone                string     `json:"phone"`
+	Address              string     `json:"address"`
+	PostalCode           string     `json:"postal_code"`
+	City                 string     `json:"city"`
+	Country              string     `json:"country"`
+	Siret                string     `json:"siret"`
+	VatNumber            string     `json:"vat_number"`
+	StatusChangedAt      time.Time  `json:"status_changed_at"`
+	Kind                 string     `json:"kind"`
+	LegalName            string     `json:"legal_name"`
+	LegalForm            string     `json:"legal_form"`
+	RegistryCheckedAt    *time.Time `json:"registry_checked_at"`
+	PortalActionsPending int32      `json:"portal_actions_pending"`
+	ContactID            *uuid.UUID `json:"contact_id"`
+	ContactFirstname     string     `json:"contact_firstname"`
+	ContactLastname      string     `json:"contact_lastname"`
+	ContactRole          string     `json:"contact_role"`
+	ContactEmail         *string    `json:"contact_email"`
+	ManagerFirstname     *string    `json:"manager_firstname"`
+	ManagerLastname      *string    `json:"manager_lastname"`
+	ManagerAvatarUrl     *string    `json:"manager_avatar_url"`
+	ContactsCount        int64      `json:"contacts_count"`
 }
 
 // Fiche d'un client : son en-tete, avec le contact principal et les compteurs
@@ -547,6 +556,7 @@ func (q *Queries) GetCrmClient(ctx context.Context, id uuid.UUID) (GetCrmClientR
 		&i.LegalName,
 		&i.LegalForm,
 		&i.RegistryCheckedAt,
+		&i.PortalActionsPending,
 		&i.ContactID,
 		&i.ContactFirstname,
 		&i.ContactLastname,
@@ -562,7 +572,7 @@ func (q *Queries) GetCrmClient(ctx context.Context, id uuid.UUID) (GetCrmClientR
 
 const listClients = `-- name: ListClients :many
 SELECT
-    c.id, c.name, c.created_at, c.updated_at, c.deleted_at, c.projects_active, c.portal_users, c.primary_contact_id, c.status, c.account_manager_id, c.website, c.phone, c.address, c.postal_code, c.city, c.country, c.siret, c.vat_number, c.status_changed_at, c.kind, c.legal_name, c.legal_form, c.registry_checked_at,
+    c.id, c.name, c.created_at, c.updated_at, c.deleted_at, c.projects_active, c.portal_users, c.primary_contact_id, c.status, c.account_manager_id, c.website, c.phone, c.address, c.postal_code, c.city, c.country, c.siret, c.vat_number, c.status_changed_at, c.kind, c.legal_name, c.legal_form, c.registry_checked_at, c.portal_actions_pending,
     btrim(coalesce(ct.firstname, '') || ' ' || coalesce(ct.lastname, '')) AS contact_name,
     coalesce(ct.role, '')                                                 AS contact_role
 FROM clients c
@@ -580,31 +590,32 @@ type ListClientsParams struct {
 }
 
 type ListClientsRow struct {
-	ID                uuid.UUID  `json:"id"`
-	Name              string     `json:"name"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
-	DeletedAt         *time.Time `json:"deleted_at"`
-	ProjectsActive    int32      `json:"projects_active"`
-	PortalUsers       int32      `json:"portal_users"`
-	PrimaryContactID  *uuid.UUID `json:"primary_contact_id"`
-	Status            string     `json:"status"`
-	AccountManagerID  *uuid.UUID `json:"account_manager_id"`
-	Website           string     `json:"website"`
-	Phone             string     `json:"phone"`
-	Address           string     `json:"address"`
-	PostalCode        string     `json:"postal_code"`
-	City              string     `json:"city"`
-	Country           string     `json:"country"`
-	Siret             string     `json:"siret"`
-	VatNumber         string     `json:"vat_number"`
-	StatusChangedAt   time.Time  `json:"status_changed_at"`
-	Kind              string     `json:"kind"`
-	LegalName         string     `json:"legal_name"`
-	LegalForm         string     `json:"legal_form"`
-	RegistryCheckedAt *time.Time `json:"registry_checked_at"`
-	ContactName       string     `json:"contact_name"`
-	ContactRole       string     `json:"contact_role"`
+	ID                   uuid.UUID  `json:"id"`
+	Name                 string     `json:"name"`
+	CreatedAt            time.Time  `json:"created_at"`
+	UpdatedAt            time.Time  `json:"updated_at"`
+	DeletedAt            *time.Time `json:"deleted_at"`
+	ProjectsActive       int32      `json:"projects_active"`
+	PortalUsers          int32      `json:"portal_users"`
+	PrimaryContactID     *uuid.UUID `json:"primary_contact_id"`
+	Status               string     `json:"status"`
+	AccountManagerID     *uuid.UUID `json:"account_manager_id"`
+	Website              string     `json:"website"`
+	Phone                string     `json:"phone"`
+	Address              string     `json:"address"`
+	PostalCode           string     `json:"postal_code"`
+	City                 string     `json:"city"`
+	Country              string     `json:"country"`
+	Siret                string     `json:"siret"`
+	VatNumber            string     `json:"vat_number"`
+	StatusChangedAt      time.Time  `json:"status_changed_at"`
+	Kind                 string     `json:"kind"`
+	LegalName            string     `json:"legal_name"`
+	LegalForm            string     `json:"legal_form"`
+	RegistryCheckedAt    *time.Time `json:"registry_checked_at"`
+	PortalActionsPending int32      `json:"portal_actions_pending"`
+	ContactName          string     `json:"contact_name"`
+	ContactRole          string     `json:"contact_role"`
 }
 
 // Sert le champ « Client » du formulaire de projet. Pagine comme le reste,
@@ -646,6 +657,7 @@ func (q *Queries) ListClients(ctx context.Context, arg ListClientsParams) ([]Lis
 			&i.LegalName,
 			&i.LegalForm,
 			&i.RegistryCheckedAt,
+			&i.PortalActionsPending,
 			&i.ContactName,
 			&i.ContactRole,
 		); err != nil {
@@ -661,7 +673,7 @@ func (q *Queries) ListClients(ctx context.Context, arg ListClientsParams) ([]Lis
 
 const listClientsBoard = `-- name: ListClientsBoard :many
 SELECT
-    c.id, c.name, c.created_at, c.updated_at, c.deleted_at, c.projects_active, c.portal_users, c.primary_contact_id, c.status, c.account_manager_id, c.website, c.phone, c.address, c.postal_code, c.city, c.country, c.siret, c.vat_number, c.status_changed_at, c.kind, c.legal_name, c.legal_form, c.registry_checked_at,
+    c.id, c.name, c.created_at, c.updated_at, c.deleted_at, c.projects_active, c.portal_users, c.primary_contact_id, c.status, c.account_manager_id, c.website, c.phone, c.address, c.postal_code, c.city, c.country, c.siret, c.vat_number, c.status_changed_at, c.kind, c.legal_name, c.legal_form, c.registry_checked_at, c.portal_actions_pending,
     ct.id                      AS contact_id,
     coalesce(ct.firstname, '') AS contact_firstname,
     coalesce(ct.lastname, '')  AS contact_lastname,
@@ -695,38 +707,39 @@ type ListClientsBoardParams struct {
 }
 
 type ListClientsBoardRow struct {
-	ID                uuid.UUID  `json:"id"`
-	Name              string     `json:"name"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
-	DeletedAt         *time.Time `json:"deleted_at"`
-	ProjectsActive    int32      `json:"projects_active"`
-	PortalUsers       int32      `json:"portal_users"`
-	PrimaryContactID  *uuid.UUID `json:"primary_contact_id"`
-	Status            string     `json:"status"`
-	AccountManagerID  *uuid.UUID `json:"account_manager_id"`
-	Website           string     `json:"website"`
-	Phone             string     `json:"phone"`
-	Address           string     `json:"address"`
-	PostalCode        string     `json:"postal_code"`
-	City              string     `json:"city"`
-	Country           string     `json:"country"`
-	Siret             string     `json:"siret"`
-	VatNumber         string     `json:"vat_number"`
-	StatusChangedAt   time.Time  `json:"status_changed_at"`
-	Kind              string     `json:"kind"`
-	LegalName         string     `json:"legal_name"`
-	LegalForm         string     `json:"legal_form"`
-	RegistryCheckedAt *time.Time `json:"registry_checked_at"`
-	ContactID         *uuid.UUID `json:"contact_id"`
-	ContactFirstname  string     `json:"contact_firstname"`
-	ContactLastname   string     `json:"contact_lastname"`
-	ContactRole       string     `json:"contact_role"`
-	ContactEmail      *string    `json:"contact_email"`
-	ManagerFirstname  *string    `json:"manager_firstname"`
-	ManagerLastname   *string    `json:"manager_lastname"`
-	ManagerAvatarUrl  *string    `json:"manager_avatar_url"`
-	ContactsCount     int64      `json:"contacts_count"`
+	ID                   uuid.UUID  `json:"id"`
+	Name                 string     `json:"name"`
+	CreatedAt            time.Time  `json:"created_at"`
+	UpdatedAt            time.Time  `json:"updated_at"`
+	DeletedAt            *time.Time `json:"deleted_at"`
+	ProjectsActive       int32      `json:"projects_active"`
+	PortalUsers          int32      `json:"portal_users"`
+	PrimaryContactID     *uuid.UUID `json:"primary_contact_id"`
+	Status               string     `json:"status"`
+	AccountManagerID     *uuid.UUID `json:"account_manager_id"`
+	Website              string     `json:"website"`
+	Phone                string     `json:"phone"`
+	Address              string     `json:"address"`
+	PostalCode           string     `json:"postal_code"`
+	City                 string     `json:"city"`
+	Country              string     `json:"country"`
+	Siret                string     `json:"siret"`
+	VatNumber            string     `json:"vat_number"`
+	StatusChangedAt      time.Time  `json:"status_changed_at"`
+	Kind                 string     `json:"kind"`
+	LegalName            string     `json:"legal_name"`
+	LegalForm            string     `json:"legal_form"`
+	RegistryCheckedAt    *time.Time `json:"registry_checked_at"`
+	PortalActionsPending int32      `json:"portal_actions_pending"`
+	ContactID            *uuid.UUID `json:"contact_id"`
+	ContactFirstname     string     `json:"contact_firstname"`
+	ContactLastname      string     `json:"contact_lastname"`
+	ContactRole          string     `json:"contact_role"`
+	ContactEmail         *string    `json:"contact_email"`
+	ManagerFirstname     *string    `json:"manager_firstname"`
+	ManagerLastname      *string    `json:"manager_lastname"`
+	ManagerAvatarUrl     *string    `json:"manager_avatar_url"`
+	ContactsCount        int64      `json:"contacts_count"`
 }
 
 // Toutes les cartes du kanban, tous statuts confondus.
@@ -766,6 +779,7 @@ func (q *Queries) ListClientsBoard(ctx context.Context, arg ListClientsBoardPara
 			&i.LegalName,
 			&i.LegalForm,
 			&i.RegistryCheckedAt,
+			&i.PortalActionsPending,
 			&i.ContactID,
 			&i.ContactFirstname,
 			&i.ContactLastname,
@@ -788,7 +802,7 @@ func (q *Queries) ListClientsBoard(ctx context.Context, arg ListClientsBoardPara
 
 const listCrmClients = `-- name: ListCrmClients :many
 SELECT
-    c.id, c.name, c.created_at, c.updated_at, c.deleted_at, c.projects_active, c.portal_users, c.primary_contact_id, c.status, c.account_manager_id, c.website, c.phone, c.address, c.postal_code, c.city, c.country, c.siret, c.vat_number, c.status_changed_at, c.kind, c.legal_name, c.legal_form, c.registry_checked_at,
+    c.id, c.name, c.created_at, c.updated_at, c.deleted_at, c.projects_active, c.portal_users, c.primary_contact_id, c.status, c.account_manager_id, c.website, c.phone, c.address, c.postal_code, c.city, c.country, c.siret, c.vat_number, c.status_changed_at, c.kind, c.legal_name, c.legal_form, c.registry_checked_at, c.portal_actions_pending,
     ct.id                 AS contact_id,
     coalesce(ct.firstname, '') AS contact_firstname,
     coalesce(ct.lastname, '')  AS contact_lastname,
@@ -845,38 +859,39 @@ type ListCrmClientsParams struct {
 }
 
 type ListCrmClientsRow struct {
-	ID                uuid.UUID  `json:"id"`
-	Name              string     `json:"name"`
-	CreatedAt         time.Time  `json:"created_at"`
-	UpdatedAt         time.Time  `json:"updated_at"`
-	DeletedAt         *time.Time `json:"deleted_at"`
-	ProjectsActive    int32      `json:"projects_active"`
-	PortalUsers       int32      `json:"portal_users"`
-	PrimaryContactID  *uuid.UUID `json:"primary_contact_id"`
-	Status            string     `json:"status"`
-	AccountManagerID  *uuid.UUID `json:"account_manager_id"`
-	Website           string     `json:"website"`
-	Phone             string     `json:"phone"`
-	Address           string     `json:"address"`
-	PostalCode        string     `json:"postal_code"`
-	City              string     `json:"city"`
-	Country           string     `json:"country"`
-	Siret             string     `json:"siret"`
-	VatNumber         string     `json:"vat_number"`
-	StatusChangedAt   time.Time  `json:"status_changed_at"`
-	Kind              string     `json:"kind"`
-	LegalName         string     `json:"legal_name"`
-	LegalForm         string     `json:"legal_form"`
-	RegistryCheckedAt *time.Time `json:"registry_checked_at"`
-	ContactID         *uuid.UUID `json:"contact_id"`
-	ContactFirstname  string     `json:"contact_firstname"`
-	ContactLastname   string     `json:"contact_lastname"`
-	ContactRole       string     `json:"contact_role"`
-	ContactEmail      *string    `json:"contact_email"`
-	ManagerFirstname  *string    `json:"manager_firstname"`
-	ManagerLastname   *string    `json:"manager_lastname"`
-	ManagerAvatarUrl  *string    `json:"manager_avatar_url"`
-	ContactsCount     int64      `json:"contacts_count"`
+	ID                   uuid.UUID  `json:"id"`
+	Name                 string     `json:"name"`
+	CreatedAt            time.Time  `json:"created_at"`
+	UpdatedAt            time.Time  `json:"updated_at"`
+	DeletedAt            *time.Time `json:"deleted_at"`
+	ProjectsActive       int32      `json:"projects_active"`
+	PortalUsers          int32      `json:"portal_users"`
+	PrimaryContactID     *uuid.UUID `json:"primary_contact_id"`
+	Status               string     `json:"status"`
+	AccountManagerID     *uuid.UUID `json:"account_manager_id"`
+	Website              string     `json:"website"`
+	Phone                string     `json:"phone"`
+	Address              string     `json:"address"`
+	PostalCode           string     `json:"postal_code"`
+	City                 string     `json:"city"`
+	Country              string     `json:"country"`
+	Siret                string     `json:"siret"`
+	VatNumber            string     `json:"vat_number"`
+	StatusChangedAt      time.Time  `json:"status_changed_at"`
+	Kind                 string     `json:"kind"`
+	LegalName            string     `json:"legal_name"`
+	LegalForm            string     `json:"legal_form"`
+	RegistryCheckedAt    *time.Time `json:"registry_checked_at"`
+	PortalActionsPending int32      `json:"portal_actions_pending"`
+	ContactID            *uuid.UUID `json:"contact_id"`
+	ContactFirstname     string     `json:"contact_firstname"`
+	ContactLastname      string     `json:"contact_lastname"`
+	ContactRole          string     `json:"contact_role"`
+	ContactEmail         *string    `json:"contact_email"`
+	ManagerFirstname     *string    `json:"manager_firstname"`
+	ManagerLastname      *string    `json:"manager_lastname"`
+	ManagerAvatarUrl     *string    `json:"manager_avatar_url"`
+	ContactsCount        int64      `json:"contacts_count"`
 }
 
 // Liste paginee de l'ecran CRM.
@@ -931,6 +946,7 @@ func (q *Queries) ListCrmClients(ctx context.Context, arg ListCrmClientsParams) 
 			&i.LegalName,
 			&i.LegalForm,
 			&i.RegistryCheckedAt,
+			&i.PortalActionsPending,
 			&i.ContactID,
 			&i.ContactFirstname,
 			&i.ContactLastname,
@@ -1059,7 +1075,7 @@ UPDATE clients
 SET status = $1,
     updated_at = now()
 WHERE id = $2 AND deleted_at IS NULL
-RETURNING id, name, created_at, updated_at, deleted_at, projects_active, portal_users, primary_contact_id, status, account_manager_id, website, phone, address, postal_code, city, country, siret, vat_number, status_changed_at, kind, legal_name, legal_form, registry_checked_at
+RETURNING id, name, created_at, updated_at, deleted_at, projects_active, portal_users, primary_contact_id, status, account_manager_id, website, phone, address, postal_code, city, country, siret, vat_number, status_changed_at, kind, legal_name, legal_form, registry_checked_at, portal_actions_pending
 `
 
 type MoveClientStatusParams struct {
@@ -1097,6 +1113,7 @@ func (q *Queries) MoveClientStatus(ctx context.Context, arg MoveClientStatusPara
 		&i.LegalName,
 		&i.LegalForm,
 		&i.RegistryCheckedAt,
+		&i.PortalActionsPending,
 	)
 	return i, err
 }
@@ -1143,7 +1160,7 @@ SET name               = $1,
     vat_number         = $15,
     updated_at         = now()
 WHERE id = $16 AND deleted_at IS NULL
-RETURNING id, name, created_at, updated_at, deleted_at, projects_active, portal_users, primary_contact_id, status, account_manager_id, website, phone, address, postal_code, city, country, siret, vat_number, status_changed_at, kind, legal_name, legal_form, registry_checked_at
+RETURNING id, name, created_at, updated_at, deleted_at, projects_active, portal_users, primary_contact_id, status, account_manager_id, website, phone, address, postal_code, city, country, siret, vat_number, status_changed_at, kind, legal_name, legal_form, registry_checked_at, portal_actions_pending
 `
 
 type UpdateClientParams struct {
@@ -1212,6 +1229,7 @@ func (q *Queries) UpdateClient(ctx context.Context, arg UpdateClientParams) (Cli
 		&i.LegalName,
 		&i.LegalForm,
 		&i.RegistryCheckedAt,
+		&i.PortalActionsPending,
 	)
 	return i, err
 }

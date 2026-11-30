@@ -44,7 +44,7 @@ func (q *Queries) CancelRgpdErasure(ctx context.Context, arg CancelRgpdErasurePa
 }
 
 const claimDueRgpdErasure = `-- name: ClaimDueRgpdErasure :one
-SELECT id, subject_type, subject_id, subject_label, reason, status, scheduled_for, requested_by, cancelled_by, cancelled_at, executed_at, summary, error, prev_disabled, created_at, updated_at FROM rgpd_erasures
+SELECT id, subject_type, subject_id, subject_label, reason, status, scheduled_for, requested_by, cancelled_by, cancelled_at, executed_at, summary, error, prev_disabled, created_at, updated_at, evidence_override_reason FROM rgpd_erasures
 WHERE status = 'scheduled' AND scheduled_for <= now()
 ORDER BY scheduled_for, id
 LIMIT 1
@@ -73,6 +73,7 @@ func (q *Queries) ClaimDueRgpdErasure(ctx context.Context) (RgpdErasure, error) 
 		&i.PrevDisabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EvidenceOverrideReason,
 	)
 	return i, err
 }
@@ -99,22 +100,23 @@ func (q *Queries) CountRgpdErasures(ctx context.Context, arg CountRgpdErasuresPa
 
 const createRgpdErasure = `-- name: CreateRgpdErasure :one
 
-INSERT INTO rgpd_erasures (subject_type, subject_id, subject_label, reason, scheduled_for, requested_by, prev_disabled)
+INSERT INTO rgpd_erasures (subject_type, subject_id, subject_label, reason, scheduled_for, requested_by, prev_disabled, evidence_override_reason)
 VALUES (
     $1, $2, $3, $4,
-    $5, $6, $7
+    $5, $6, $7, $8
 )
-RETURNING id, subject_type, subject_id, subject_label, reason, status, scheduled_for, requested_by, cancelled_by, cancelled_at, executed_at, summary, error, prev_disabled, created_at, updated_at
+RETURNING id, subject_type, subject_id, subject_label, reason, status, scheduled_for, requested_by, cancelled_by, cancelled_at, executed_at, summary, error, prev_disabled, created_at, updated_at, evidence_override_reason
 `
 
 type CreateRgpdErasureParams struct {
-	SubjectType  string     `json:"subject_type"`
-	SubjectID    uuid.UUID  `json:"subject_id"`
-	SubjectLabel string     `json:"subject_label"`
-	Reason       string     `json:"reason"`
-	ScheduledFor time.Time  `json:"scheduled_for"`
-	RequestedBy  *uuid.UUID `json:"requested_by"`
-	PrevDisabled []byte     `json:"prev_disabled"`
+	SubjectType            string     `json:"subject_type"`
+	SubjectID              uuid.UUID  `json:"subject_id"`
+	SubjectLabel           string     `json:"subject_label"`
+	Reason                 string     `json:"reason"`
+	ScheduledFor           time.Time  `json:"scheduled_for"`
+	RequestedBy            *uuid.UUID `json:"requested_by"`
+	PrevDisabled           []byte     `json:"prev_disabled"`
+	EvidenceOverrideReason string     `json:"evidence_override_reason"`
 }
 
 // Effacement RGPD (1.5) : demandes avec delai, puis execution en une
@@ -129,6 +131,7 @@ func (q *Queries) CreateRgpdErasure(ctx context.Context, arg CreateRgpdErasurePa
 		arg.ScheduledFor,
 		arg.RequestedBy,
 		arg.PrevDisabled,
+		arg.EvidenceOverrideReason,
 	)
 	var i RgpdErasure
 	err := row.Scan(
@@ -148,6 +151,7 @@ func (q *Queries) CreateRgpdErasure(ctx context.Context, arg CreateRgpdErasurePa
 		&i.PrevDisabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EvidenceOverrideReason,
 	)
 	return i, err
 }
@@ -630,7 +634,7 @@ func (q *Queries) EraseScrubReportRecipients(ctx context.Context, email string) 
 }
 
 const getRgpdErasureForUpdate = `-- name: GetRgpdErasureForUpdate :one
-SELECT id, subject_type, subject_id, subject_label, reason, status, scheduled_for, requested_by, cancelled_by, cancelled_at, executed_at, summary, error, prev_disabled, created_at, updated_at FROM rgpd_erasures WHERE id = $1 FOR UPDATE
+SELECT id, subject_type, subject_id, subject_label, reason, status, scheduled_for, requested_by, cancelled_by, cancelled_at, executed_at, summary, error, prev_disabled, created_at, updated_at, evidence_override_reason FROM rgpd_erasures WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetRgpdErasureForUpdate(ctx context.Context, id uuid.UUID) (RgpdErasure, error) {
@@ -653,6 +657,7 @@ func (q *Queries) GetRgpdErasureForUpdate(ctx context.Context, id uuid.UUID) (Rg
 		&i.PrevDisabled,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.EvidenceOverrideReason,
 	)
 	return i, err
 }
@@ -753,7 +758,7 @@ func (q *Queries) ListInactiveUsers(ctx context.Context, arg ListInactiveUsersPa
 }
 
 const listOtherScheduledErasuresOfUser = `-- name: ListOtherScheduledErasuresOfUser :many
-SELECT e.id, e.subject_type, e.subject_id, e.subject_label, e.reason, e.status, e.scheduled_for, e.requested_by, e.cancelled_by, e.cancelled_at, e.executed_at, e.summary, e.error, e.prev_disabled, e.created_at, e.updated_at FROM rgpd_erasures e
+SELECT e.id, e.subject_type, e.subject_id, e.subject_label, e.reason, e.status, e.scheduled_for, e.requested_by, e.cancelled_by, e.cancelled_at, e.executed_at, e.summary, e.error, e.prev_disabled, e.created_at, e.updated_at, e.evidence_override_reason FROM rgpd_erasures e
 WHERE e.status = 'scheduled' AND e.reason = 'request' AND e.id <> $1::uuid
   AND (
       (e.subject_type = 'user' AND e.subject_id = $2::uuid)
@@ -797,6 +802,7 @@ func (q *Queries) ListOtherScheduledErasuresOfUser(ctx context.Context, arg List
 			&i.PrevDisabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.EvidenceOverrideReason,
 		); err != nil {
 			return nil, err
 		}
@@ -809,7 +815,7 @@ func (q *Queries) ListOtherScheduledErasuresOfUser(ctx context.Context, arg List
 }
 
 const listRgpdErasures = `-- name: ListRgpdErasures :many
-SELECT id, subject_type, subject_id, subject_label, reason, status, scheduled_for, requested_by, cancelled_by, cancelled_at, executed_at, summary, error, prev_disabled, created_at, updated_at FROM rgpd_erasures
+SELECT id, subject_type, subject_id, subject_label, reason, status, scheduled_for, requested_by, cancelled_by, cancelled_at, executed_at, summary, error, prev_disabled, created_at, updated_at, evidence_override_reason FROM rgpd_erasures
 WHERE ($1::text IS NULL OR status = $1::text)
   AND ($2::text IS NULL OR subject_type = $2::text)
   AND ($3::uuid IS NULL OR subject_id = $3::uuid)
@@ -857,6 +863,7 @@ func (q *Queries) ListRgpdErasures(ctx context.Context, arg ListRgpdErasuresPara
 			&i.PrevDisabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.EvidenceOverrideReason,
 		); err != nil {
 			return nil, err
 		}

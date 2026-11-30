@@ -15,6 +15,7 @@ cassé la fait échouer.
 | E-mail entrant d'un contact connu, expéditeur inconnu à trier | `tests/email-entrant.spec.ts` |
 | Import CSV de clients, de la simulation au rapport | `tests/import-csv.spec.ts` |
 | RGPD : export téléchargé, effacement planifié puis annulé | `tests/rgpd.spec.ts` |
+| Devis déposé et publié par l'agence, accepté par le client sur le portail | `tests/document.spec.ts` |
 
 ## Lancer
 

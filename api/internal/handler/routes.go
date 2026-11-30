@@ -21,6 +21,7 @@ type Deps struct {
 	Notifications *Notifications
 	Tickets       *Tickets
 	Deliverables  *Deliverables
+	Documents     *Documents
 	Services      *Services
 	SidebarApps   *SidebarApps
 	TimeEntries   *TimeEntries
@@ -162,6 +163,13 @@ func registerClientRoutes(r fiber.Router, deps Deps) {
 	r.Get("/deliverables/:id", deps.Guard.RequirePermission("deliverables.read"), deps.Portal.Deliverable)
 	r.Post("/deliverables/:id/decision", deps.Guard.RequirePermission("deliverables.validate"), deps.Portal.Decide)
 	r.Get("/files/:id", deps.Guard.RequirePermission("projects.read"), deps.Portal.DownloadFile)
+
+	// Documents de projet : la page d'un document publie, son fichier, et le
+	// geste du client. L'accuse n'existe qu'ici, derriere le role client :
+	// l'agence ne peut pas accepter a sa place.
+	r.Get("/documents/:id", deps.Guard.RequirePermission("documents.read"), deps.Documents.PortalGet)
+	r.Get("/document-versions/:id/file", deps.Guard.RequirePermission("documents.read"), deps.Documents.PortalDownload)
+	r.Post("/document-versions/:id/acknowledgements", deps.Guard.RequirePermission("documents.acknowledge"), deps.Documents.Acknowledge)
 
 	// Support : les demandes du client. Les notes internes de l'equipe n'en
 	// sortent jamais, la requete les ecarte elle-meme.
@@ -552,6 +560,25 @@ func registerAdminRoutes(r fiber.Router, deps Deps) {
 	tickets.Get("/:id", deps.Guard.RequirePermission("tickets.read"), deps.Tickets.Get)
 	tickets.Post("/:id/messages", deps.Guard.RequirePermission("tickets.write"), deps.Tickets.PostMessage)
 	tickets.Patch("/:id", deps.Guard.RequirePermission("tickets.write"), deps.Tickets.Rename)
+
+	// Documents de projet : l'onglet vit sous le projet, comme ses livrables ;
+	// un document et une version se manipulent ensuite par leur identifiant.
+	// Le dossier de preuve sort les identites et les adresses IP des clients :
+	// il demande documents.manage.
+	projects.Get("/:id/documents", deps.Guard.RequirePermission("documents.read"), deps.Documents.ProjectList)
+	projects.Post("/:id/documents", deps.Guard.RequirePermission("documents.write"), deps.Documents.Create)
+	projects.Get("/:id/documents/evidence", deps.Guard.RequirePermission("documents.manage"), deps.Documents.Evidence)
+
+	documents := r.Group("/documents")
+	documents.Get("/:id", deps.Guard.RequirePermission("documents.read"), deps.Documents.Get)
+	documents.Patch("/:id", deps.Guard.RequirePermission("documents.write"), deps.Documents.Update)
+	documents.Delete("/:id", deps.Guard.RequirePermission("documents.write"), deps.Documents.Delete)
+	documents.Post("/:id/versions", deps.Guard.RequirePermission("documents.write"), deps.Documents.AddVersion)
+
+	versions := r.Group("/document-versions")
+	versions.Get("/:id/file", deps.Guard.RequirePermission("documents.read"), deps.Documents.Download)
+	versions.Post("/:id/publish", deps.Guard.RequirePermission("documents.write"), deps.Documents.Publish)
+	versions.Delete("/:id", deps.Guard.RequirePermission("documents.write"), deps.Documents.DeleteVersion)
 
 	// Livrables.
 	//

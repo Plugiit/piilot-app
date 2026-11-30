@@ -66,13 +66,17 @@ var (
 // rgpd.manage : une demande d'effacement desactive le compte vise et coupe ses
 // sessions, comme users.write. data.import : cree du temps au nom de n'importe
 // quel compte. data.export : sort les donnees personnelles de tout le CRM.
-var adminOnly = []string{"roles.write", "system.update", "users.write", "rgpd.manage", "data.import", "data.export"}
+//
+// documents.manage : le dossier de preuve sort les adresses IP et les
+// identites des clients qui ont accepte.
+var adminOnly = []string{"roles.write", "system.update", "users.write", "rgpd.manage", "data.import", "data.export", "documents.manage"}
 
 // clientPermissions : ce qu'un compte du portail peut recevoir. Le portail ne
 // voit que ses propres projets ; lui ouvrir une permission du back-office
 // n'aurait pas de sens.
 var clientPermissions = []string{
-	"deliverables.read", "deliverables.validate", "discord.link", "projects.read", "tickets.read", "tickets.write",
+	"deliverables.read", "deliverables.validate", "discord.link", "documents.acknowledge", "documents.read",
+	"projects.read", "tickets.read", "tickets.write",
 }
 
 // botRole et botPermissions : le role des cles machine et ce qu'il exerce,
@@ -89,7 +93,7 @@ var permissionGroups = map[string]string{
 	"tickets": "Tickets", "time": "Temps passé", "clients": "CRM",
 	"users": "Comptes", "roles": "Rôles", "system": "Système",
 	"dashboard": "Pilotage", "budgets": "Pilotage", "pipeline": "CRM",
-	"discord": "Discord", "claude": "Claude",
+	"discord": "Discord", "claude": "Claude", "documents": "Documents",
 }
 
 // ClientRef designe le client d'un compte de portail.

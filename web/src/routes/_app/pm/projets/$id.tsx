@@ -28,6 +28,7 @@ import { z } from 'zod'
 import { PageFrame, type Crumb } from '@/components/layout/page-frame'
 import { TabBar, type Tab } from '@/components/layout/tab-bar'
 import { NewDeliverableDialog } from '@/features/deliverables/new-deliverable-dialog'
+import { NewDocumentDialog } from '@/features/documents/new-document-dialog'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -146,6 +147,7 @@ const TABS: Tab[] = [
   { to: '/pm/projets/$id/tickets', label: 'Tickets', icon: Ticket02Icon },
   { to: '/pm/projets/$id/jalons', label: 'Jalons', icon: Flag02Icon },
   { to: '/pm/projets/$id/livrables', label: 'Livrables', icon: PackageIcon },
+  { to: '/pm/projets/$id/documents', label: 'Documents', icon: File01Icon },
 ]
 
 // Deux tailles pour un meme rendu : les tracés n'occupent pas la meme part de
@@ -482,6 +484,7 @@ function ProjectLayout() {
   const surTickets = matchRoute({ to: '/pm/projets/$id/tickets', params: { id } }) !== false
   const surJalons = matchRoute({ to: '/pm/projets/$id/jalons', params: { id } }) !== false
   const surLivrables = matchRoute({ to: '/pm/projets/$id/livrables', params: { id } }) !== false
+  const surDocuments = matchRoute({ to: '/pm/projets/$id/documents', params: { id } }) !== false
 
   // Le loader a deja rempli le cache : ce cas ne se produit qu'au tout premier
   // rendu d'une navigation sans prefetch.
@@ -689,7 +692,11 @@ function ProjectLayout() {
         </div>
 
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#e8e8e9] px-4">
-          <TabBar tabs={TABS} params={{ id: project.id }} layoutId="project-tab" keepSearch />
+          {/* Cinq onglets et une action : la barre se resserre sous 1536px,
+              et defile plutot que de pousser l'action hors de l'ecran. */}
+          <div className="min-w-0 overflow-x-auto [scrollbar-width:none]">
+            <TabBar tabs={TABS} params={{ id: project.id }} layoutId="project-tab" keepSearch compact />
+          </div>
 
           {/* L'action suit l'onglet : on depose un ticket depuis les tickets,
               on cree une tache depuis les taches. Les deux boutons cote a cote
@@ -706,6 +713,8 @@ function ProjectLayout() {
               can(session, 'projects.write') && <MilestoneDialog projectId={project.id} />
             ) : surLivrables ? (
               can(session, 'deliverables.write') && <NewDeliverableDialog projectId={project.id} />
+            ) : surDocuments ? (
+              can(session, 'documents.write') && <NewDocumentDialog projectId={project.id} commercial={seesBudget} />
             ) : (
               <>
                 <ViewSwitch />

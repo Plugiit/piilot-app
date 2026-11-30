@@ -21,6 +21,7 @@ import { motion } from 'framer-motion'
 import type { ReactNode } from 'react'
 
 import { buttonVariants } from '@/components/ui/button'
+import { DOCUMENT_KIND, DOCUMENT_STATUS } from '@/features/documents/format'
 import { MILESTONE_STATE } from '@/features/milestones/format'
 import { portalFileUrl, portalProjectQuery } from '@/features/portal/api'
 import { fileSize, PORTAL_DELIVERABLE_STATUS, PORTAL_PROJECT_STATUS, since } from '@/features/portal/format'
@@ -29,7 +30,7 @@ import { Avatars, ProgressBar, ProjectLogo, StatusPill } from '@/features/projec
 import { HttpError } from '@/lib/api'
 import { useSlideTransition } from '@/lib/motion'
 import { cn } from '@/lib/utils'
-import type { Milestone, PortalContact, PortalDeliverable, PortalProjectDetail } from '@/types/api'
+import type { Milestone, PortalContact, PortalDeliverable, PortalDocumentItem, PortalProjectDetail } from '@/types/api'
 
 /**
  * Un projet vu par le client : ou il en est, ce qui attend sa reponse, les
@@ -89,7 +90,12 @@ function ClientProjectPage() {
     ...(toValidate.length > 0 ? [{ key: 'a-valider' as const, label: 'À valider', icon: CheckmarkSquare02Icon, badge: toValidate.length }] : []),
     { key: 'etapes', label: 'Étapes', icon: Flag02Icon },
     { key: 'livrables', label: 'Livrables', icon: PackageIcon },
-    { key: 'documents', label: 'Documents', icon: File01Icon },
+    {
+      key: 'documents',
+      label: 'Documents',
+      icon: File01Icon,
+      ...(project.documents_pending > 0 ? { badge: project.documents_pending } : {}),
+    },
     { key: 'interlocuteurs', label: 'Interlocuteurs', icon: UserMultipleIcon },
   ]
   const tab: TabKey = tabs.some((t) => t.key === hash) ? (hash as TabKey) : (tabs[0]?.key ?? 'etapes')
@@ -169,12 +175,23 @@ function ClientProjectPage() {
           )}
 
           <MetaRow label="De votre côté">
-            {toValidate.length === 0 ? (
+            {toValidate.length === 0 && project.documents_pending === 0 ? (
               <p className="text-[14px] text-[#1b1b1b]">Rien n’attend votre réponse</p>
             ) : (
-              <Link to="." hash="a-valider" className="text-brand text-[14px] font-medium hover:underline">
-                {toValidate.length === 1 ? 'Un livrable à valider' : `${toValidate.length} livrables à valider`}
-              </Link>
+              <div className="flex flex-col gap-1">
+                {toValidate.length > 0 && (
+                  <Link to="." hash="a-valider" className="text-brand text-[14px] font-medium hover:underline">
+                    {toValidate.length === 1 ? 'Un livrable à valider' : `${toValidate.length} livrables à valider`}
+                  </Link>
+                )}
+                {project.documents_pending > 0 && (
+                  <Link to="." hash="documents" className="text-brand text-[14px] font-medium hover:underline">
+                    {project.documents_pending === 1
+                      ? 'Un document à lire ou à accepter'
+                      : `${project.documents_pending} documents à lire ou à accepter`}
+                  </Link>
+                )}
+              </div>
             )}
           </MetaRow>
 
@@ -252,9 +269,19 @@ function ClientProjectPage() {
             </List>
           ))}
 
+        {tab === 'documents' && project.documents.length > 0 && (
+          <div className="mb-4">
+            <List>
+              {project.documents.map((doc) => (
+                <ProjectDocumentRow key={doc.id} doc={doc} />
+              ))}
+            </List>
+          </div>
+        )}
+
         {tab === 'documents' &&
           (project.files.length === 0 ? (
-            <Empty>Aucun document partagé pour l’instant.</Empty>
+            project.documents.length === 0 && <Empty>Aucun document partagé pour l’instant.</Empty>
           ) : (
             <List>
               {project.files.map((file) => (
@@ -377,6 +404,38 @@ function ContactCard({ contact }: { contact: PortalContact }) {
 
 function Empty({ children }: { children: ReactNode }) {
   return <p className="rounded-[12px] border border-dashed border-[#e3e4e6] bg-white px-4 py-5 text-[14px] text-[#8d8d8d]">{children}</p>
+}
+
+/**
+ * Un document de projet : ce que l'agence a publie, et s'il attend un geste
+ * du client. La ligne mene a sa page, ou se lit et s'accepte le fichier.
+ */
+function ProjectDocumentRow({ doc }: { doc: PortalDocumentItem }) {
+  const status = DOCUMENT_STATUS[doc.status]
+  const pending = doc.status === 'en_attente'
+
+  return (
+    <li className="border-b border-[#f3f4f4] last:border-b-0">
+      <Link
+        to="/client/documents/$id"
+        params={{ id: doc.id }}
+        className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-[#fafafa]"
+      >
+        <HugeiconsIcon icon={File01Icon} size={18} strokeWidth={1.6} className="shrink-0 text-[#8d8d8d]" />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-[14px] text-[#1b1b1b]">{doc.title}</span>
+          <span className="text-[12px] text-[#8d8d8d]">
+            {DOCUMENT_KIND[doc.kind]} · version {doc.version} · publiée {since(doc.published_at)}
+          </span>
+        </span>
+        <StatusPill
+          label={pending ? (doc.expects === 'acceptation' ? 'À accepter' : 'À lire') : status.label}
+          color={status.color}
+          pill={status.pill}
+        />
+      </Link>
+    </li>
+  )
 }
 
 function DeliverableRow({ deliverable, highlight = false }: { deliverable: PortalDeliverable; highlight?: boolean }) {

@@ -193,9 +193,37 @@ WHERE (a.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = sqlc.arg
 ORDER BY a.id
 LIMIT sqlc.arg('page_size');
 
+-- name: RgpdClientDocuments :many
+-- Client : les documents de ses projets.
+SELECT d.id AS id, to_jsonb(d)::jsonb AS data
+FROM project_documents d
+WHERE d.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = sqlc.arg('subject')::uuid)
+  AND d.id > sqlc.arg('after')::uuid
+ORDER BY d.id
+LIMIT sqlc.arg('page_size');
+
+-- name: RgpdClientDocumentVersions :many
+-- Client : les versions de ces documents, empreinte comprise.
+SELECT v.id AS id, (to_jsonb(v) - 'storage_key'::text || jsonb_build_object('sha256', encode(v.sha256, 'hex')))::jsonb AS data
+FROM project_document_versions v
+JOIN project_documents d ON d.id = v.document_id
+WHERE d.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = sqlc.arg('subject')::uuid)
+  AND v.id > sqlc.arg('after')::uuid
+ORDER BY v.id
+LIMIT sqlc.arg('page_size');
+
+-- name: RgpdClientAcknowledgements :many
+-- Client : les accuses donnes sur ses projets.
+SELECT a.id AS id, (to_jsonb(a) || jsonb_build_object('content_sha256', encode(a.content_sha256, 'hex')))::jsonb AS data
+FROM acknowledgements a
+WHERE a.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = sqlc.arg('subject')::uuid)
+  AND a.id > sqlc.arg('after')::uuid
+ORDER BY a.id
+LIMIT sqlc.arg('page_size');
+
 -- name: RgpdClientFiles :many
 -- Client : TOUS les fichiers du client (pieces jointes des projets, des taches
--- et des tickets, plus le logo de chaque projet). Source unique : l'archive
+-- et des tickets, logo de chaque projet, versions des documents de projet). Source unique : l'archive
 -- d'export les ajoute, et l'effacement releve ses cles ici pour les supprimer.
 SELECT f.id, f.filename, f.storage_key FROM (
     SELECT a.id, a.filename, a.storage_key FROM attachments a WHERE (a.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = sqlc.arg('subject')::uuid)
@@ -205,9 +233,24 @@ SELECT f.id, f.filename, f.storage_key FROM (
     SELECT p.id, ('logo-' || p.id::text) AS filename, p.logo_key AS storage_key
     FROM projects p
     WHERE p.client_id = sqlc.arg('subject')::uuid AND p.logo_key IS NOT NULL AND p.logo_key <> ''
+    UNION ALL
+    -- Les versions des documents de projet, brouillons compris.
+    SELECT v.id, v.filename, v.storage_key
+    FROM project_document_versions v
+    JOIN project_documents d ON d.id = v.document_id
+    JOIN projects p ON p.id = d.project_id
+    WHERE p.client_id = sqlc.arg('subject')::uuid
 ) f
 WHERE f.id > sqlc.arg('after')::uuid
 ORDER BY f.id
+LIMIT sqlc.arg('page_size');
+
+-- name: RgpdUserAcknowledgements :many
+-- Compte : les accuses qu'il a donnes.
+SELECT a.id AS id, (to_jsonb(a) || jsonb_build_object('content_sha256', encode(a.content_sha256, 'hex')))::jsonb AS data
+FROM acknowledgements a
+WHERE a.user_id = sqlc.arg('subject')::uuid AND a.id > sqlc.arg('after')::uuid
+ORDER BY a.id
 LIMIT sqlc.arg('page_size');
 
 -- name: RgpdUserFiles :many

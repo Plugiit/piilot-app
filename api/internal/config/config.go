@@ -110,6 +110,11 @@ type Config struct {
 	Analytics AnalyticsEnv
 	// Retention du journal d'audit.
 	AuditRetention time.Duration
+	// Conservation des preuves (documents acceptes) : six ans par defaut, la
+	// prescription de cinq ans et une marge. Au-dela, la purge retire
+	// l'identite des accuses ; en deca, un client ne s'efface pas sans motif.
+	// 0 : rien n'est conserve ni purge.
+	EvidenceRetention time.Duration
 
 	// Au-dela de ce delai sans sauvegarde reussie, les admins sont prevenus.
 	// 0 pour une instance sauvegardee autrement, qui ne veut pas d'alerte.
@@ -169,6 +174,7 @@ func Load() (Config, error) {
 		DeliverableReminderAfter: envDuration("DELIVERABLE_REMINDER_AFTER", 72*time.Hour),
 		BackupStaleAfter:         envDuration("BACKUP_STALE_AFTER", 36*time.Hour),
 		AuditRetention:           envDuration("AUDIT_RETENTION", 365*24*time.Hour),
+		EvidenceRetention:        envDuration("EVIDENCE_RETENTION", 6*365*24*time.Hour),
 		Inbound: InboundEnv{
 			Address:       strings.TrimSpace(os.Getenv("INBOUND_ADDRESS")),
 			IMAPHost:      strings.TrimSpace(os.Getenv("INBOUND_IMAP_HOST")),
@@ -286,6 +292,10 @@ func Load() (Config, error) {
 
 	if cfg.RgpdExportTTL < time.Hour {
 		return Config{}, fmt.Errorf("RGPD_EXPORT_TTL vaut au moins 1h (actuel : %s)", cfg.RgpdExportTTL)
+	}
+
+	if cfg.EvidenceRetention < 0 {
+		return Config{}, fmt.Errorf("EVIDENCE_RETENTION ne peut pas etre negatif (actuel : %s)", cfg.EvidenceRetention)
 	}
 
 	if cfg.RgpdErasureGrace < time.Hour {

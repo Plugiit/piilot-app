@@ -1381,6 +1381,16 @@
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
+          },
+          "409": {
+            "description": "PROJECT_CLIENT_LOCKED : le projet porte des documents publies, il ne change plus de client",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       },
@@ -14258,7 +14268,7 @@
             "$ref": "#/components/responses/NotFound"
           },
           "409": {
-            "description": "CONFLICT (effacement déjà en cours) ou LAST_ADMIN",
+            "description": "CONFLICT (effacement déjà en cours), LAST_ADMIN, ou EVIDENCE_RETAINED (client dont des preuves sont sous conservation ; details.retained_until)",
             "content": {
               "application/json": {
                 "schema": {
@@ -14406,6 +14416,784 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/projects/{id}/documents": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Identifiant du projet",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Onglet Documents d'un projet",
+        "description": "Les documents du projet, leur version courante et qui l'a acceptee. Paginee par 25. Exige documents.read.",
+        "operationId": "listProjectDocuments",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Une page de documents",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDocumentsPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Page demandee",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Deposer un document",
+        "description": "Cree le document et son premier brouillon. L'empreinte SHA-256 est calculee par le serveur pendant l'ecriture. Un devis, un contrat ou une cession demandent budgets.read. Exige documents.write.",
+        "operationId": "createProjectDocument",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Document cree, en brouillon",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDocumentDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "kind",
+                  "title",
+                  "file"
+                ],
+                "properties": {
+                  "kind": {
+                    "$ref": "#/components/schemas/DocumentKind"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "expects": {
+                    "allOf": [
+                      {
+                        "$ref": "#/components/schemas/DocumentExpects"
+                      }
+                    ],
+                    "description": "Absent : l'attente par defaut du type."
+                  },
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Le PDF. Seul application/pdf est accepte, lu dans le contenu. Taille plafonnee par MAX_UPLOAD_MIB."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/projects/{id}/documents/evidence": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Identifiant du projet",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Dossier de preuve d'un projet",
+        "description": "Archive zip ecrite en flux : les PDF publies, acknowledgements.json, et MANIFEST.json qui donne pour chaque fichier son empreinte et sa verification au moment de l'export. Exige documents.manage.",
+        "operationId": "exportProjectDocumentEvidence",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Archive zip",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/documents/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Identifiant du document",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Panneau d'un document",
+        "description": "Le document, ses versions (brouillon compris) et les accuses de chacune. IP et agent des accuses avec documents.manage seulement. Exige documents.read.",
+        "operationId": "getProjectDocument",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Le document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDocumentDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Modifier un document",
+        "description": "Renomme le document. L'attente (lecture ou acceptation) ne change que tant que rien n'est publie. Exige documents.write.",
+        "operationId": "updateProjectDocument",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Document modifie",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDocumentDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "DOCUMENT_PUBLISHED : l'attente d'un document publie ne change plus",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "expects": {
+                    "$ref": "#/components/schemas/DocumentExpects"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Supprimer un document jamais publie",
+        "description": "Un document publie ne se supprime pas : le client l'a eu sous les yeux. Exige documents.write.",
+        "operationId": "deleteProjectDocument",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Supprime"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "DOCUMENT_PUBLISHED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/documents/{id}/versions": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Identifiant du document",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Deposer une nouvelle version",
+        "description": "Depose un brouillon, qui remplacera la version courante une fois publie. Un seul brouillon a la fois. Exige documents.write.",
+        "operationId": "addProjectDocumentVersion",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Brouillon depose",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDocumentDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "DRAFT_PENDING : un brouillon attend deja",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Le PDF. Seul application/pdf est accepte, lu dans le contenu. Taille plafonnee par MAX_UPLOAD_MIB."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/document-versions/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Identifiant de la version",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Jeter un brouillon",
+        "description": "Une version publiee ne se supprime pas. Exige documents.write.",
+        "operationId": "deleteProjectDocumentVersion",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Le document, sans le brouillon",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDocumentDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "DOCUMENT_PUBLISHED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/document-versions/{id}/publish": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Identifiant de la version",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Publier un brouillon",
+        "description": "Le brouillon recoit son numero, devient la version courante et ne change plus ; les comptes du portail sont prevenus par e-mail. Exige documents.write.",
+        "operationId": "publishProjectDocumentVersion",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Version publiee",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDocumentDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "CONFLICT : deja publiee",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/document-versions/{id}/file": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Identifiant de la version",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Telecharger une version",
+        "description": "Brouillon compris. Un devis, un contrat ou une cession demandent budgets.read. Exige documents.read.",
+        "operationId": "downloadProjectDocumentVersion",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Le PDF, toujours en piece jointe, sous Content-Security-Policy: sandbox et X-Content-Type-Options: nosniff.",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/client/documents/{id}": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Identifiant du document",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "client"
+        ],
+        "summary": "Page d'un document",
+        "description": "Un document publie d'un projet du client de l'appelant : sa version courante, les precedentes, les accuses, et les phrases a valider. Un document d'un autre client rend 404. Exige documents.read.",
+        "operationId": "getPortalDocument",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Le document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalDocumentDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/client/document-versions/{id}/file": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Identifiant de la version",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "tags": [
+          "client"
+        ],
+        "summary": "Telecharger une version publiee",
+        "description": "Inscrit au journal d'audit. Exige documents.read.",
+        "operationId": "downloadPortalDocumentVersion",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Le PDF, toujours en piece jointe, sous Content-Security-Policy: sandbox et X-Content-Type-Options: nosniff.",
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/api/v1/client/document-versions/{id}/acknowledgements": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "description": "Identifiant de la version",
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "post": {
+        "tags": [
+          "client"
+        ],
+        "summary": "Accuser reception ou accepter",
+        "description": "Enregistre « lu » ou « accepte » sur la version courante, avec l'empreinte que le portail a affichee. Une version qui n'est plus la courante, ou une empreinte differente, rend 409 VERSION_CHANGED. Idempotent par compte : 201 a la creation, 200 quand l'accuse existait deja. Une acceptation envoie un recu par e-mail. Exige documents.acknowledge.",
+        "operationId": "acknowledgePortalDocument",
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Accuse deja donne",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalDocumentDetail"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Accuse enregistre",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PortalDocumentDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "VERSION_CHANGED",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "decision",
+                  "sha256",
+                  "statement"
+                ],
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "lu",
+                      "accepte"
+                    ]
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "description": "Empreinte affichee, en hexadecimal (64 caracteres)."
+                  },
+                  "statement": {
+                    "type": "string",
+                    "description": "La phrase affichee (statements.lu ou statements.accepte). Une phrase qui n'est plus celle que le serveur compose rend 409 VERSION_CHANGED."
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -14685,7 +15473,8 @@
           "is_favorite",
           "services",
           "logo_url",
-          "repo_url"
+          "repo_url",
+          "client_actions_pending"
         ],
         "properties": {
           "id": {
@@ -14799,6 +15588,10 @@
           "repo_url": {
             "type": "string",
             "description": "Depot Git du projet, normalise (https://hote/groupe/depot). Vide sans depot."
+          },
+          "client_actions_pending": {
+            "type": "integer",
+            "description": "Documents qui attendent la lecture ou l'acceptation du client."
           }
         }
       },
@@ -15026,7 +15819,8 @@
           "is_internal",
           "logo_url",
           "repo_url",
-          "missing_statistics"
+          "missing_statistics",
+          "client_actions_pending"
         ],
         "properties": {
           "id": {
@@ -15179,6 +15973,10 @@
           "missing_statistics": {
             "type": "boolean",
             "description": "Le site de production est surveillé, le module de statistiques est actif, mais aucun site Umami de production n'est lié : le client ne voit que la disponibilité."
+          },
+          "client_actions_pending": {
+            "type": "integer",
+            "description": "Documents qui attendent la lecture ou l'acceptation du client."
           }
         }
       },
@@ -16526,7 +17324,8 @@
               "domain_expiring",
               "domain_check_failed",
               "site_update_failed",
-              "site_incident_opened"
+              "site_incident_opened",
+              "document_accepted"
             ]
           },
           "payload": {
@@ -20229,7 +21028,8 @@
           "deliverables_pending",
           "next_milestone",
           "last_activity_at",
-          "logo_url"
+          "logo_url",
+          "documents_pending"
         ],
         "properties": {
           "id": {
@@ -20287,6 +21087,10 @@
               "null"
             ],
             "description": "Adresse du logo du projet, nulle sans logo."
+          },
+          "documents_pending": {
+            "type": "integer",
+            "description": "Documents qui attendent la lecture ou l'acceptation du client."
           }
         }
       },
@@ -20418,7 +21222,9 @@
           "team",
           "statistics",
           "maintenance",
-          "site_health"
+          "site_health",
+          "documents",
+          "documents_pending"
         ],
         "properties": {
           "id": {
@@ -20519,6 +21325,16 @@
           "site_health": {
             "type": "boolean",
             "description": "Module de disponibilité actif et site de production surveillé : la page « Santé du site » existe."
+          },
+          "documents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalDocumentItem"
+            }
+          },
+          "documents_pending": {
+            "type": "integer",
+            "description": "Documents qui attendent la lecture ou l'acceptation du client."
           }
         }
       },
@@ -22311,6 +23127,7 @@
             "type": "string",
             "enum": [
               "deliverable",
+              "document",
               "project_waiting"
             ]
           },
@@ -26626,6 +27443,10 @@
           "subject_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "evidence_override_reason": {
+            "type": "string",
+            "description": "Motif d'un effacement force malgre des preuves sous conservation (au moins 10 caracteres). Sans lui, un client sous conservation rend 409 EVIDENCE_RETAINED."
           }
         }
       },
@@ -27153,6 +27974,600 @@
             "description": "Une synchronisation demandée n'a pas encore eu lieu."
           }
         }
+      },
+      "DocumentKind": {
+        "type": "string",
+        "description": "Type d'un document de projet. devis, contrat et cession_droits portent des montants : leur fichier demande budgets.read.",
+        "enum": [
+          "devis",
+          "cahier_des_charges",
+          "contrat",
+          "dpa",
+          "cession_droits",
+          "compte_rendu",
+          "maquette",
+          "autre"
+        ]
+      },
+      "DocumentExpects": {
+        "type": "string",
+        "description": "Ce que l'agence attend du client sur chaque version publiee.",
+        "enum": [
+          "lecture",
+          "acceptation"
+        ]
+      },
+      "DocumentStatus": {
+        "type": "string",
+        "description": "Etat deduit de la version courante : brouillon tant que rien n'est publie, puis en_attente, lu ou accepte.",
+        "enum": [
+          "brouillon",
+          "en_attente",
+          "lu",
+          "accepte"
+        ]
+      },
+      "DocumentVersionSummary": {
+        "type": "object",
+        "description": "Version courante d'un document, telle que la liste l'affiche.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "numero": {
+            "type": "integer"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Empreinte SHA-256 du fichier, en hexadecimal."
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "first_read_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "accepted_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "accepted_by": {
+            "type": "string",
+            "description": "Nom fige de la premiere personne qui a accepte ; vide sinon."
+          }
+        },
+        "required": [
+          "id",
+          "numero",
+          "filename",
+          "size_bytes",
+          "sha256",
+          "published_at",
+          "first_read_at",
+          "accepted_at",
+          "accepted_by"
+        ]
+      },
+      "ProjectDocumentItem": {
+        "type": "object",
+        "description": "Ligne de l'onglet Documents d'un projet.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DocumentKind"
+          },
+          "title": {
+            "type": "string"
+          },
+          "expects": {
+            "$ref": "#/components/schemas/DocumentExpects"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DocumentStatus"
+          },
+          "restricted": {
+            "type": "boolean",
+            "description": "Le fichier porte des montants que l'appelant n'a pas a voir (D1)."
+          },
+          "has_draft": {
+            "type": "boolean",
+            "description": "Un brouillon attend d'etre publie."
+          },
+          "current": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DocumentVersionSummary"
+              }
+            ],
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "expects",
+          "status",
+          "restricted",
+          "has_draft",
+          "current",
+          "created_at"
+        ]
+      },
+      "ProjectDocumentsPage": {
+        "type": "object",
+        "description": "Onglet Documents d'un projet.",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectDocumentItem"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "page_size": {
+            "type": "integer"
+          },
+          "client_actions_pending": {
+            "type": "integer",
+            "description": "Documents qui attendent le geste du client, tenu par la base."
+          },
+          "is_internal": {
+            "type": "boolean",
+            "description": "Projet interne : aucun client a prevenir."
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "page_size",
+          "client_actions_pending",
+          "is_internal"
+        ]
+      },
+      "DocumentAcknowledgement": {
+        "type": "object",
+        "description": "Accuse du client, tel que l'agence le lit. Il porte tout ce qui fait la preuve.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "lu",
+              "accepte"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor_name": {
+            "type": "string"
+          },
+          "actor_email": {
+            "type": "string"
+          },
+          "client_name": {
+            "type": "string"
+          },
+          "statement": {
+            "type": "string",
+            "description": "Phrase exacte validee par le client."
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Empreinte du fichier vu, en hexadecimal."
+          },
+          "ip": {
+            "type": "string",
+            "description": "Vide sans documents.manage."
+          },
+          "user_agent": {
+            "type": "string",
+            "description": "Vide sans documents.manage."
+          }
+        },
+        "required": [
+          "id",
+          "decision",
+          "at",
+          "actor_name",
+          "actor_email",
+          "client_name",
+          "statement",
+          "sha256",
+          "ip",
+          "user_agent"
+        ]
+      },
+      "DocumentVersionEntry": {
+        "type": "object",
+        "description": "Version dans le panneau d'un document, brouillon compris.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "numero": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Nul pour le brouillon : le numero s'attribue a la publication."
+          },
+          "filename": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "uploader": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              }
+            ],
+            "nullable": true
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "publisher": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              }
+            ],
+            "nullable": true
+          },
+          "first_read_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "accepted_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "current": {
+            "type": "boolean"
+          },
+          "acknowledgements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocumentAcknowledgement"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "numero",
+          "filename",
+          "size_bytes",
+          "sha256",
+          "created_at",
+          "uploader",
+          "published_at",
+          "publisher",
+          "first_read_at",
+          "accepted_at",
+          "current",
+          "acknowledgements"
+        ]
+      },
+      "ProjectDocumentDetail": {
+        "type": "object",
+        "description": "Panneau d'un document de projet.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DocumentKind"
+          },
+          "title": {
+            "type": "string"
+          },
+          "expects": {
+            "$ref": "#/components/schemas/DocumentExpects"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DocumentStatus"
+          },
+          "restricted": {
+            "type": "boolean"
+          },
+          "project": {
+            "$ref": "#/components/schemas/DeliverableRef"
+          },
+          "client": {
+            "$ref": "#/components/schemas/DeliverableRef"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocumentVersionEntry"
+            }
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "expects",
+          "status",
+          "restricted",
+          "project",
+          "client",
+          "versions",
+          "created_at"
+        ]
+      },
+      "PortalDocumentItem": {
+        "type": "object",
+        "description": "Document publie, tel que la page d'un projet du portail le liste.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DocumentKind"
+          },
+          "title": {
+            "type": "string"
+          },
+          "expects": {
+            "$ref": "#/components/schemas/DocumentExpects"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "en_attente",
+              "lu",
+              "accepte"
+            ]
+          },
+          "version_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "expects",
+          "status",
+          "version_id",
+          "version",
+          "filename",
+          "size_bytes",
+          "published_at"
+        ]
+      },
+      "PortalAcknowledgement": {
+        "type": "object",
+        "description": "Accuse, tel que le client le lit.",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "lu",
+              "accepte"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor_name": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "Donne par l'appelant lui-meme."
+          }
+        },
+        "required": [
+          "decision",
+          "at",
+          "actor_name",
+          "mine"
+        ]
+      },
+      "PortalDocumentVersion": {
+        "type": "object",
+        "description": "Version publiee d'un document, telle que le client la voit.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "numero": {
+            "type": "integer"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "published_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "first_read_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "accepted_at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "acknowledgements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalAcknowledgement"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "numero",
+          "filename",
+          "size_bytes",
+          "sha256",
+          "published_at",
+          "first_read_at",
+          "accepted_at",
+          "acknowledgements"
+        ]
+      },
+      "PortalDocumentStatements": {
+        "type": "object",
+        "description": "Phrases que le client valide, construites par le serveur : celle qu'il lit est celle qui s'ecrit dans son accuse.",
+        "properties": {
+          "lu": {
+            "type": "string"
+          },
+          "accepte": {
+            "type": "string",
+            "description": "Vide pour un document a lire seulement."
+          }
+        },
+        "required": [
+          "lu",
+          "accepte"
+        ]
+      },
+      "PortalDocumentDetail": {
+        "type": "object",
+        "description": "Page d'un document sur le portail.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DocumentKind"
+          },
+          "title": {
+            "type": "string"
+          },
+          "expects": {
+            "$ref": "#/components/schemas/DocumentExpects"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "en_attente",
+              "lu",
+              "accepte"
+            ]
+          },
+          "project": {
+            "$ref": "#/components/schemas/DeliverableRef"
+          },
+          "client_name": {
+            "type": "string"
+          },
+          "current": {
+            "$ref": "#/components/schemas/PortalDocumentVersion"
+          },
+          "previous": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PortalDocumentVersion"
+            }
+          },
+          "statements": {
+            "$ref": "#/components/schemas/PortalDocumentStatements"
+          },
+          "read_by_me": {
+            "type": "boolean"
+          },
+          "accepted_by_me": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "expects",
+          "status",
+          "project",
+          "client_name",
+          "current",
+          "previous",
+          "statements",
+          "read_by_me",
+          "accepted_by_me"
+        ]
       }
     }
   }
