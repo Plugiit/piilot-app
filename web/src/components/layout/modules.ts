@@ -27,6 +27,7 @@ import {
   UserMultipleIcon,
   Wrench01Icon,
   FileChartLineIcon,
+  FileValidationIcon,
   FileExportIcon,
 } from '@hugeicons/core-free-icons'
 import type { IconSvgElement } from '@hugeicons/react'
@@ -141,6 +142,7 @@ export const MODULES: AppModule[] = [
           { icon: LayoutTable01Icon, label: 'Modèles de projet', to: '/parametres/modeles' },
           { icon: TextIcon, label: 'Réponses types', to: '/parametres/reponses-types', permission: 'tickets.write' },
           { icon: Wrench01Icon, label: 'Formules de maintenance', to: '/parametres/formules', permission: 'reports.write' },
+          { icon: FileValidationIcon, label: 'Recette des projets', to: '/parametres/documents', permission: 'documents.manage' },
         ],
       },
       {

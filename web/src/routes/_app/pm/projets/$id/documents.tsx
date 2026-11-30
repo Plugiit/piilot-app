@@ -5,6 +5,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
 
 import { Button, buttonVariants } from '@/components/ui/button'
+import { AcceptanceReportList } from '@/features/acceptance/report-list'
 import { evidenceUrl, projectDocumentsQuery } from '@/features/documents/api'
 import { DocumentPanel } from '@/features/documents/document-panel'
 import { DOCUMENT_KIND, DOCUMENT_STATUS, EXPECTS_LABEL } from '@/features/documents/format'
@@ -64,7 +65,7 @@ function ProjectDocumentsPage() {
           {data?.is_internal === true
             ? 'Projet interne : aucun client à prévenir.'
             : data !== undefined && data.client_actions_pending > 0
-              ? `${data.client_actions_pending} document${data.client_actions_pending > 1 ? 's attendent' : ' attend'} le client.`
+              ? `${data.client_actions_pending} réponse${data.client_actions_pending > 1 ? 's attendues' : ' attendue'} du client.`
               : 'Rien n’attend le client.'}
         </p>
         {can(session, 'documents.manage') && total > 0 && (
@@ -113,6 +114,15 @@ function ProjectDocumentsPage() {
             </Button>
           </div>
         </div>
+      )}
+
+      {data !== undefined && (
+        <AcceptanceReportList
+          projectId={id}
+          reports={data.acceptance_reports}
+          canWrite={can(session, 'documents.write')}
+          internal={data.is_internal}
+        />
       )}
 
       <DocumentPanel documentId={document} onClose={() => open(undefined)} canWrite={can(session, 'documents.write')} />

@@ -21,6 +21,7 @@ import { motion } from 'framer-motion'
 import type { ReactNode } from 'react'
 
 import { buttonVariants } from '@/components/ui/button'
+import { PORTAL_ACCEPTANCE_STATUS } from '@/features/acceptance/format'
 import { DOCUMENT_KIND, DOCUMENT_STATUS } from '@/features/documents/format'
 import { MILESTONE_STATE } from '@/features/milestones/format'
 import { portalFileUrl, portalProjectQuery } from '@/features/portal/api'
@@ -30,7 +31,14 @@ import { Avatars, ProgressBar, ProjectLogo, StatusPill } from '@/features/projec
 import { HttpError } from '@/lib/api'
 import { useSlideTransition } from '@/lib/motion'
 import { cn } from '@/lib/utils'
-import type { Milestone, PortalContact, PortalDeliverable, PortalDocumentItem, PortalProjectDetail } from '@/types/api'
+import type {
+  Milestone,
+  PortalAcceptanceSummary,
+  PortalContact,
+  PortalDeliverable,
+  PortalDocumentItem,
+  PortalProjectDetail,
+} from '@/types/api'
 
 /**
  * Un projet vu par le client : ou il en est, ce qui attend sa reponse, les
@@ -187,8 +195,8 @@ function ClientProjectPage() {
                 {project.documents_pending > 0 && (
                   <Link to="." hash="documents" className="text-brand text-[14px] font-medium hover:underline">
                     {project.documents_pending === 1
-                      ? 'Un document à lire ou à accepter'
-                      : `${project.documents_pending} documents à lire ou à accepter`}
+                      ? 'Un document ou un procès-verbal attend votre réponse'
+                      : `${project.documents_pending} documents ou procès-verbaux attendent votre réponse`}
                   </Link>
                 )}
               </div>
@@ -269,6 +277,16 @@ function ClientProjectPage() {
             </List>
           ))}
 
+        {tab === 'documents' && project.acceptance_reports.length > 0 && (
+          <div className="mb-4">
+            <List>
+              {project.acceptance_reports.map((report) => (
+                <AcceptanceRow key={report.id} report={report} />
+              ))}
+            </List>
+          </div>
+        )}
+
         {tab === 'documents' && project.documents.length > 0 && (
           <div className="mb-4">
             <List>
@@ -281,7 +299,8 @@ function ClientProjectPage() {
 
         {tab === 'documents' &&
           (project.files.length === 0 ? (
-            project.documents.length === 0 && <Empty>Aucun document partagé pour l’instant.</Empty>
+            project.documents.length === 0 &&
+            project.acceptance_reports.length === 0 && <Empty>Aucun document partagé pour l’instant.</Empty>
           ) : (
             <List>
               {project.files.map((file) => (
@@ -433,6 +452,31 @@ function ProjectDocumentRow({ doc }: { doc: PortalDocumentItem }) {
           color={status.color}
           pill={status.pill}
         />
+      </Link>
+    </li>
+  )
+}
+
+/** Un procès-verbal de recette : sa page porte le contenu et la réponse du client. */
+function AcceptanceRow({ report }: { report: PortalAcceptanceSummary }) {
+  const status = PORTAL_ACCEPTANCE_STATUS[report.status]
+
+  return (
+    <li className="border-b border-[#f3f4f4] last:border-b-0">
+      <Link
+        to="/client/recettes/$id"
+        params={{ id: report.id }}
+        className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-[#fafafa]"
+      >
+        <HugeiconsIcon icon={File01Icon} size={18} strokeWidth={1.6} className="shrink-0 text-[#8d8d8d]" />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate text-[14px] text-[#1b1b1b]">{report.title}</span>
+          <span className="text-[12px] text-[#8d8d8d]">
+            Procès-verbal de recette n° {report.numero}
+            {report.issued_at !== null && ` · émis ${since(report.issued_at)}`}
+          </span>
+        </span>
+        <StatusPill label={status.label} color={status.color} pill={status.pill} />
       </Link>
     </li>
   )

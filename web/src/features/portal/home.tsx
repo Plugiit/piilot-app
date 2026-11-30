@@ -182,9 +182,11 @@ export function ActionsBox({ actions }: { actions: PortalAction[] }) {
 
 function ActionRow({ action: a }: { action: PortalAction }) {
   const deliverable = a.kind === 'deliverable'
-  // Un document a lire ou a accepter : meme geste qu'un livrable, sa page a lui.
+  // Un document a lire ou a accepter, un PV a trancher : meme geste qu'un
+  // livrable, chacun sa page.
   const isDocument = a.kind === 'document'
-  const titled = deliverable || isDocument
+  const isAcceptance = a.kind === 'acceptance'
+  const titled = deliverable || isDocument || isAcceptance
   const content = (
     <>
       <span
@@ -202,12 +204,12 @@ function ActionRow({ action: a }: { action: PortalAction }) {
           {a.overdue && <HugeiconsIcon icon={Alert02Icon} size={14} strokeWidth={1.8} className="shrink-0" />}
           <span className="truncate">
             {a.project.name}
-            {a.since !== null && ` · ${deliverable ? 'déposé' : isDocument ? 'publié' : 'depuis'} ${since(a.since)}`}
+            {a.since !== null && ` · ${deliverable ? 'déposé' : isDocument ? 'publié' : isAcceptance ? 'émis' : 'depuis'} ${since(a.since)}`}
           </span>
         </span>
       </span>
       <span className={cn(buttonVariants({ size: 'sm' }), 'shrink-0 max-sm:hidden')}>
-        {deliverable ? 'Voir et valider' : isDocument ? 'Voir le document' : 'Répondre'}
+        {deliverable ? 'Voir et valider' : isDocument ? 'Voir le document' : isAcceptance ? 'Répondre au PV' : 'Répondre'}
         <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={2} />
       </span>
       <HugeiconsIcon icon={ArrowRight01Icon} size={18} strokeWidth={1.8} className="shrink-0 text-[#a2a3a7] sm:hidden" />
@@ -217,6 +219,13 @@ function ActionRow({ action: a }: { action: PortalAction }) {
   if (isDocument) {
     return (
       <Link to="/client/documents/$id" params={{ id: a.ref_id }} className={className}>
+        {content}
+      </Link>
+    )
+  }
+  if (isAcceptance) {
+    return (
+      <Link to="/client/recettes/$id" params={{ id: a.ref_id }} className={className}>
         {content}
       </Link>
     )
