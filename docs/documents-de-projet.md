@@ -421,6 +421,32 @@ n'est pas inscrite, donc la recette tacite ne court pas : la trace des envois
 dit ce que le client a reçu, pas ce qu'il aurait pu recevoir. L'écran du PV
 le signale à l'équipe (`tacit_blocked`).
 
+**Les livrables validés à la clôture** (1.7.1, décision 10). Un PV clos
+(accepté sans réserves, réputé accepté, ou dernière réserve levée) valide
+dans le circuit des livrables chaque version qu'il recette et qui est encore
+en attente.
+
+- **Par déclencheur** (`000069`), sur le passage de `closed_at` de nul à
+  posé : la dernière réserve se lève par le statut d'un ticket, quel que soit
+  son chemin. La clôture est posée par un déclencheur `BEFORE` : un
+  `AFTER UPDATE OF closed_at` ne partirait pas, d'où un `AFTER UPDATE` filtré
+  par `WHEN`.
+- **Même trace qu'une validation par le client** : `decided_at` = date de la
+  clôture ; `decided_by` = le compte qui a répondu au PV, nul pour un PV
+  réputé accepté ; `deliverable_versions.decided_by_report` = le PV, qui
+  s'affiche « PV n° … ». Puis, posées par le service des PV : notification
+  `deliverable_validated` à l'équipe, événement du journal du client, et une
+  entrée `acceptance.deliverable_validated` au journal d'audit par livrable.
+  Pour une clôture par levée de réserve, cette trace part avec l'annonce de
+  la clôture, par la tâche de fond.
+- **La version recettée, pas la version courante.** Une version déposée après
+  l'émission n'est pas celle que le client a acceptée : le livrable reste en
+  attente sur elle.
+- **Une décision rendue ne bouge pas.** Une version déjà validée garde sa date
+  et son auteur. Une version en « retours » le reste : le brouillon du PV
+  avertit quand une version cochée a reçu des retours, et l'écran du PV clos
+  liste les livrables restés en « retours », avec un lien.
+
 ### 1.4 Avenants (lot 4)
 
 ```sql
@@ -1043,6 +1069,7 @@ Tranchées par Maxence le 27 novembre 2026.
 | 7 | Tout compte du portail peut-il engager le client ? | Oui, sans drapeau « signataire » |
 | 8 | Que deviennent le budget et l'échéance quand un avenant est accepté ? | L'admin les reporte en un clic (§ 1.4) |
 | 9 | Les valeurs par défaut conviennent-elles ? | Oui : relances à J+5 et J+10, recette tacite à J+15, garantie de 3 mois |
+| 10 | Un PV accepté valide-t-il les livrables qu'il recette ? (1.7.1) | Oui, à la clôture du PV ; une version en « retours » le reste, et l'écran le signale (§ 1.3) |
 
 ### Préalables côté agence, hors code
 
