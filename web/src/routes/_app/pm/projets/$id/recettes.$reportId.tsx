@@ -135,6 +135,9 @@ function DraftEditor({ report, projectId }: { report: AcceptanceReportDetail; pr
   const dirty = JSON.stringify(values) !== JSON.stringify(initial)
   const busy = update.isPending || issue.isPending || remove.isPending
   const outdated = report.items.some((item) => item.outdated)
+  // Une version sur laquelle le client a deja fait des retours le reste, meme
+  // s'il accepte le PV : une reponse rendue ne se reecrit pas.
+  const withFeedback = report.candidates.filter((c) => values.selected.includes(c.id) && c.decision === 'retours')
 
   function set<K extends keyof DraftValues>(key: K, value: DraftValues[K]) {
     setValues((v) => ({ ...v, [key]: value }))
@@ -238,6 +241,15 @@ function DraftEditor({ report, projectId }: { report: AcceptanceReportDetail; pr
           <p className="rounded-[10px] bg-[#fff2ea] px-3 py-2 text-[13px] text-[#b84a0c]">
             Un livrable a reçu une nouvelle version : enregistrez le brouillon pour recetter la dernière.
           </p>
+        )}
+        {withFeedback.length > 0 && (
+          <Warning
+            text={`${
+              withFeedback.length === 1
+                ? `Le client a fait des retours sur « ${withFeedback[0]!.title} » dans cette version.`
+                : `Le client a fait des retours sur ${withFeedback.length} de ces livrables dans leur version.`
+            } S’il accepte le PV, ${withFeedback.length === 1 ? 'elle restera' : 'elles resteront'} « retours » : déposez une nouvelle version si les retours sont traités.`}
+          />
         )}
         {errors.items !== undefined && <p className="text-destructive text-[12px]">{errors.items}</p>}
       </fieldset>
@@ -397,6 +409,9 @@ function Warning({ text }: { text: string }) {
 
 function IssuedReport({ report }: { report: AcceptanceReportDetail }) {
   const warranty = parseApiDate(report.warranty_ends_on)
+  // Clos, le PV a valide les versions en attente ; celles en retours le
+  // restent, et l'equipe doit le voir.
+  const stillFeedback = report.closed_at === null ? [] : report.items.filter((item) => item.decision === 'retours')
 
   return (
     <div className="flex flex-col gap-4">
@@ -441,6 +456,32 @@ function IssuedReport({ report }: { report: AcceptanceReportDetail }) {
           </p>
         )}
       </section>
+
+      {stillFeedback.length > 0 && (
+        <section aria-labelledby="feedback-title" className="flex flex-col gap-2 rounded-[12px] border p-4 text-[14px]">
+          <h2 id="feedback-title" className="text-[15px] font-medium">
+            Restés en « retours »
+          </h2>
+          <p className="text-muted-foreground">
+            Le PV a validé les livrables en attente. {stillFeedback.length === 1 ? 'Celui-ci garde' : 'Ceux-ci gardent'} les
+            retours que le client avait faits sur la version recettée : une réponse rendue ne se réécrit pas.
+          </p>
+          <ul className="flex flex-col gap-1">
+            {stillFeedback.map((item) => (
+              <li key={item.version_id}>
+                <Link
+                  to="/pm/projets/$id/livrables"
+                  params={{ id: report.project.id }}
+                  search={{ page: 1 }}
+                  className="underline [overflow-wrap:anywhere] hover:no-underline"
+                >
+                  {item.deliverable.name} · version {item.version}
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {report.decision !== null && (
         <section aria-labelledby="decision-title" className="flex flex-col gap-1.5 rounded-[12px] border p-4 text-[14px]">

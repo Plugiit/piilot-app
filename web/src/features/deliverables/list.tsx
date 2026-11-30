@@ -112,14 +112,18 @@ const COLUMNS: Column[] = [
     icon: RefreshIcon,
     width: 'w-[130px] shrink-0',
     // Le retour du client sert d'infobulle : c'est lui qui dit quoi corriger,
-    // et la colonne n'a pas la place de le porter en entier.
+    // et la colonne n'a pas la place de le porter en entier. Une validation
+    // venue d'un PV de recette le dit de la meme facon.
     cell: (item) => {
       const status = DELIVERABLE_STATUS[item.status]!
       const feedback = item.version?.feedback ?? ''
+      const report = item.version?.report_numero ?? null
+      const hint = report !== null ? `Validé par le PV de recette n° ${report}` : feedback
 
       return (
-        <span title={feedback === '' ? undefined : feedback}>
+        <span title={hint === '' ? undefined : hint} className="inline-flex items-center gap-1.5">
           <StatusPill label={status.label} color={status.pill.text} pill={status.pill} />
+          {report !== null && <span className="text-[12px] text-[#8a8c91]">PV n° {report}</span>}
         </span>
       )
     },

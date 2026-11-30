@@ -6093,6 +6093,8 @@ export interface components {
             /** Format: date-time */
             decided_at: string | null;
             feedback: string;
+            /** @description Numero du PV de recette dont la cloture a valide la version ; nul pour une decision rendue dans le circuit des livrables. */
+            report_numero: number | null;
         };
         /** @description Ligne de l'ecran « Livrables ». Le statut n'est porte par aucune colonne : c'est la decision de la version courante, et l'absence de version vaut brouillon. */
         Deliverable: {
@@ -6135,6 +6137,8 @@ export interface components {
             /** @description admin, team ou client : dit si le client a tranche lui-meme, ou si l'agence a enregistre une reponse recue ailleurs. Vide sans decision. */
             decider_role: string;
             feedback: string;
+            /** @description Numero du PV de recette dont la cloture a valide la version ; nul pour une decision rendue dans le circuit des livrables. */
+            report_numero: number | null;
         };
         DeliverableFeed: {
             items: components["schemas"]["DeliverableEntry"][];
@@ -6973,6 +6977,8 @@ export interface components {
             decided_at: string | null;
             decided_by: string;
             feedback: string;
+            /** @description Numero du PV de recette dont la cloture a valide la version ; nul pour une decision rendue dans le circuit des livrables. */
+            report_numero: number | null;
         };
         PortalDeliverableDetail: {
             /** Format: uuid */
@@ -9016,6 +9022,11 @@ export interface components {
             sha256: string;
             /** @description Brouillon : une version plus recente est arrivee depuis. */
             outdated: boolean;
+            /**
+             * @description Decision actuelle de la version recettee dans le circuit des livrables. A la cloture du PV, une version en attente passe validee ; une version en retours le reste.
+             * @enum {string}
+             */
+            decision: "en_attente" | "valide" | "retours";
         };
         /** @description Un livrable du projet qu'un brouillon peut retenir, a sa version courante. */
         AcceptanceCandidate: {
