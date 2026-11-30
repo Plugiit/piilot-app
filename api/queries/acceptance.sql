@@ -84,6 +84,15 @@ DELETE FROM acceptance_report_items WHERE report_id = sqlc.arg('report_id');
 INSERT INTO acceptance_report_items (report_id, deliverable_id, deliverable_version_id, position)
 VALUES (sqlc.arg('report_id'), sqlc.arg('deliverable_id'), sqlc.arg('deliverable_version_id'), sqlc.arg('position'));
 
+-- name: ListAcceptanceItemDecisions :many
+-- La decision actuelle de chaque version recettee, dans le circuit des
+-- livrables : un PV emis lit ses livrables dans son contenu fige, et leur etat
+-- du jour ici.
+SELECT i.deliverable_version_id, v.decision
+FROM acceptance_report_items i
+JOIN deliverable_versions v ON v.id = i.deliverable_version_id
+WHERE i.report_id = sqlc.arg('report_id');
+
 -- name: ListAcceptanceReportItems :many
 -- Les livrables recettes, la version retenue et son support : fichier ou
 -- lien. current_version_id dit si une version plus recente est arrivee.
@@ -351,3 +360,16 @@ LIMIT 2000;
 UPDATE acceptance_report_reminders
 SET recipients = '{}'
 WHERE sent_at < sqlc.arg('cutoff') AND cardinality(recipients) > 0;
+
+-- name: ListDeliverablesValidatedByReport :many
+-- Les versions que la cloture d'un PV a validees (000069) : de quoi laisser
+-- la meme trace qu'une validation par le client.
+SELECT v.id AS version_id, v.numero, v.decided_at, v.decided_by,
+       d.id AS deliverable_id, d.title, d.project_id, p.name AS project_name,
+       coalesce(u.email, '')::text AS decider_email
+FROM deliverable_versions v
+JOIN deliverables d ON d.id = v.deliverable_id
+JOIN projects p ON p.id = d.project_id
+LEFT JOIN users u ON u.id = v.decided_by
+WHERE v.decided_by_report = sqlc.arg('report_id')::uuid
+ORDER BY d.title, d.id;

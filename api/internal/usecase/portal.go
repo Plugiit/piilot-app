@@ -168,6 +168,9 @@ type PortalVersion struct {
 	DecidedAt   *time.Time `json:"decided_at"`
 	DecidedBy   string     `json:"decided_by"`
 	Feedback    string     `json:"feedback"`
+	// Numero du PV de recette dont la cloture a valide la version ; nul pour
+	// une reponse donnee sur le livrable.
+	ReportNumero *int32 `json:"report_numero"`
 }
 
 // PortalDeliverableDetail est la page d'un livrable dans le portail.
@@ -449,15 +452,16 @@ func (s *PortalService) Deliverable(ctx context.Context, userID, deliverableID u
 			out.Status = v.Decision
 		}
 		out.Versions = append(out.Versions, PortalVersion{
-			Numero:      int(v.Numero),
-			URL:         v.Url,
-			FileID:      v.AttachmentID,
-			SubmittedAt: v.SubmittedAt,
-			SubmittedBy: firstnameOf(v.SubmitterFirstname),
-			Decision:    v.Decision,
-			DecidedAt:   v.DecidedAt,
-			DecidedBy:   firstnameOf(v.DeciderFirstname),
-			Feedback:    v.Feedback,
+			Numero:       int(v.Numero),
+			URL:          v.Url,
+			FileID:       v.AttachmentID,
+			SubmittedAt:  v.SubmittedAt,
+			SubmittedBy:  firstnameOf(v.SubmitterFirstname),
+			Decision:     v.Decision,
+			DecidedAt:    v.DecidedAt,
+			DecidedBy:    firstnameOf(v.DeciderFirstname),
+			Feedback:     v.Feedback,
+			ReportNumero: v.ReportNumero,
 		})
 	}
 

@@ -33,13 +33,16 @@ SELECT
     s.lastname   AS submitter_lastname,
     s.avatar_url AS submitter_avatar_url,
     ms.id    AS milestone_id,
-    ms.title AS milestone_title
+    ms.title AS milestone_title,
+    -- Le PV dont la cloture a valide la version courante, s'il y en a un.
+    ar.numero AS report_numero
 FROM deliverables d
 JOIN projects p ON p.id = d.project_id AND p.deleted_at IS NULL
 JOIN clients c ON c.id = p.client_id AND c.deleted_at IS NULL
 LEFT JOIN deliverable_versions v ON v.id = d.current_version_id
 LEFT JOIN users s ON s.id = v.submitted_by AND s.deleted_at IS NULL
 LEFT JOIN milestones ms ON ms.id = d.milestone_id
+LEFT JOIN acceptance_reports ar ON ar.id = v.decided_by_report
 WHERE d.deleted_at IS NULL
   AND (sqlc.narg('status')::text IS NULL
        OR coalesce(v.decision, 'brouillon') = sqlc.narg('status')::text)
@@ -87,13 +90,16 @@ SELECT
     s.lastname   AS submitter_lastname,
     s.avatar_url AS submitter_avatar_url,
     ms.id    AS milestone_id,
-    ms.title AS milestone_title
+    ms.title AS milestone_title,
+    -- Le PV dont la cloture a valide la version courante, s'il y en a un.
+    ar.numero AS report_numero
 FROM deliverables d
 JOIN projects p ON p.id = d.project_id AND p.deleted_at IS NULL
 JOIN clients c ON c.id = p.client_id AND c.deleted_at IS NULL
 LEFT JOIN deliverable_versions v ON v.id = d.current_version_id
 LEFT JOIN users s ON s.id = v.submitted_by AND s.deleted_at IS NULL
 LEFT JOIN milestones ms ON ms.id = d.milestone_id
+LEFT JOIN acceptance_reports ar ON ar.id = v.decided_by_report
 WHERE d.id = sqlc.arg('id') AND d.deleted_at IS NULL;
 
 -- name: ListDeliverableVersions :many
@@ -118,10 +124,13 @@ SELECT
     r.avatar_url AS decider_avatar_url,
     -- A quel titre la decision a ete rendue : le client lui-meme, ou l'agence
     -- qui enregistre une reponse recue ailleurs. Les deux portent le droit.
-    r.role       AS decider_role
+    r.role       AS decider_role,
+    -- Le PV dont la cloture a valide la version, s'il y en a un.
+    ar.numero    AS report_numero
 FROM deliverable_versions v
 LEFT JOIN users s ON s.id = v.submitted_by AND s.deleted_at IS NULL
 LEFT JOIN users r ON r.id = v.decided_by AND r.deleted_at IS NULL
+LEFT JOIN acceptance_reports ar ON ar.id = v.decided_by_report
 WHERE v.deliverable_id = sqlc.arg('deliverable_id')
 ORDER BY v.numero;
 

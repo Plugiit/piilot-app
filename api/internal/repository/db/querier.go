@@ -718,6 +718,10 @@ type Querier interface {
 	// Les livrables du projet qui ont une version : ce qu'un brouillon peut
 	// recetter, avec leur version courante.
 	ListAcceptanceCandidates(ctx context.Context, projectID uuid.UUID) ([]ListAcceptanceCandidatesRow, error)
+	// La decision actuelle de chaque version recettee, dans le circuit des
+	// livrables : un PV emis lit ses livrables dans son contenu fige, et leur etat
+	// du jour ici.
+	ListAcceptanceItemDecisions(ctx context.Context, reportID uuid.UUID) ([]ListAcceptanceItemDecisionsRow, error)
 	// Qui prevenir d'une issue : les administrateurs, l'equipe du projet et qui a
 	// emis le PV. L'auteur du geste est ecarte par l'envoi lui-meme.
 	ListAcceptanceNotificationRecipients(ctx context.Context, reportID uuid.UUID) ([]uuid.UUID, error)
@@ -839,6 +843,9 @@ type Querier interface {
 	// sur `submitted_at`, que l'ecran compare a maintenant — une duree renvoyee ici
 	// serait fausse des la seconde suivante.
 	ListDeliverables(ctx context.Context, arg ListDeliverablesParams) ([]ListDeliverablesRow, error)
+	// Les versions que la cloture d'un PV a validees (000069) : de quoi laisser
+	// la meme trace qu'une validation par le client.
+	ListDeliverablesValidatedByReport(ctx context.Context, reportID uuid.UUID) ([]ListDeliverablesValidatedByReportRow, error)
 	ListDeploymentsOfProject(ctx context.Context, arg ListDeploymentsOfProjectParams) ([]Deployment, error)
 	// Les accuses des versions d'un document, dans l'ordre ou ils ont ete donnes.
 	ListDocumentAcknowledgements(ctx context.Context, documentID uuid.UUID) ([]ListDocumentAcknowledgementsRow, error)

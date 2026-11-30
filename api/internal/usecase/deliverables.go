@@ -45,6 +45,9 @@ type DeliverableVersion struct {
 	Submitter   *Person    `json:"submitter"`
 	DecidedAt   *time.Time `json:"decided_at"`
 	Feedback    string     `json:"feedback"`
+	// Numero du PV de recette dont la cloture a valide la version ; nul pour
+	// une decision rendue dans le circuit des livrables.
+	ReportNumero *int32 `json:"report_numero"`
 }
 
 // DeliverableItem est une ligne de l'ecran « Livrables ».
@@ -94,6 +97,9 @@ type DeliverableEntry struct {
 	// l'agence a enregistre une reponse recue ailleurs. Vide sans decision.
 	DeciderRole string `json:"decider_role"`
 	Feedback    string `json:"feedback"`
+	// Numero du PV de recette dont la cloture a valide la version ; nul pour
+	// une decision rendue dans le circuit des livrables.
+	ReportNumero *int32 `json:"report_numero"`
 }
 
 // DeliverableService sert l'ecran « Livrables ».
@@ -233,7 +239,7 @@ func (s *DeliverableService) List(
 				row.VersionID, row.VersionNumero, row.VersionUrl, row.AttachmentID,
 				row.SubmittedAt, row.DecidedAt, row.Feedback,
 				row.SubmitterID, row.SubmitterFirstname, row.SubmitterLastname,
-				row.SubmitterAvatarUrl,
+				row.SubmitterAvatarUrl, row.ReportNumero,
 			),
 		})
 	}
@@ -253,6 +259,7 @@ func versionOf(
 	feedback *string,
 	submitterID *uuid.UUID,
 	submitterFirstname, submitterLastname, submitterAvatar *string,
+	reportNumero *int32,
 ) *DeliverableVersion {
 	if id == nil || numero == nil || submittedAt == nil {
 		return nil
@@ -264,6 +271,7 @@ func versionOf(
 		AttachmentID: attachmentID,
 		SubmittedAt:  *submittedAt,
 		DecidedAt:    decidedAt,
+		ReportNumero: reportNumero,
 		Submitter: personOfDeliverable(
 			submitterID, submitterFirstname, submitterLastname, submitterAvatar,
 		),
@@ -545,7 +553,7 @@ func (s *DeliverableService) Get(
 			row.VersionID, row.VersionNumero, row.VersionUrl, row.AttachmentID,
 			row.SubmittedAt, row.DecidedAt, row.Feedback,
 			row.SubmitterID, row.SubmitterFirstname, row.SubmitterLastname,
-			row.SubmitterAvatarUrl,
+			row.SubmitterAvatarUrl, row.ReportNumero,
 		),
 	}, nil
 }
@@ -571,6 +579,7 @@ func (s *DeliverableService) Versions(
 			Decision:     row.Decision,
 			DecidedAt:    row.DecidedAt,
 			Feedback:     row.Feedback,
+			ReportNumero: row.ReportNumero,
 			Submitter: personOfDeliverable(
 				row.SubmitterID, row.SubmitterFirstname, row.SubmitterLastname,
 				row.SubmitterAvatarUrl,
