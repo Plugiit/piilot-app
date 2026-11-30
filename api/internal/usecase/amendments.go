@@ -3,6 +3,7 @@ package usecase
 import (
 	"bytes"
 	"context"
+	crand "crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -269,8 +270,14 @@ func (s *AmendmentService) CreateFromTicket(ctx context.Context, ticketID, actor
 		return AmendmentDetail{}, ErrTicketNotEvolution
 	}
 
-	title := truncateRunes("Avenant : "+strings.TrimSpace(ticket.Subject), maxDocumentTitle)
-	scope := truncateRunes(strings.TrimSpace(ticket.Description), maxAmendmentScope)
+	// La demande du client se reprend telle quelle. Un ticket que l'equipe a
+	// ouvert pour elle-meme reste interne : ni son sujet ni sa description ne
+	// partent au client par un brouillon relu trop vite.
+	title, scope := "Nouvel avenant", ""
+	if ticket.ClientVisible {
+		title = truncateRunes(strings.TrimSpace(ticket.Subject), maxDocumentTitle)
+		scope = truncateRunes(strings.TrimSpace(ticket.Description), maxAmendmentScope)
+	}
 
 	var replaces *uuid.UUID
 	if id, err := s.q.LastReplaceableAmendment(ctx, ticketID); err == nil {
@@ -460,19 +467,24 @@ func (s *AmendmentService) Delete(ctx context.Context, id uuid.UUID) error {
 // amendmentContent est le contenu exact presente au client. Comme celui du
 // PV, son encodage est deterministe et ses octets sont gardes tels quels.
 type amendmentContent struct {
-	Type        string     `json:"type"`
-	Format      int        `json:"format"`
-	Numero      int32      `json:"numero"`
-	Title       string     `json:"title"`
-	Scope       string     `json:"scope"`
-	Project     contentRef `json:"project"`
-	Client      contentRef `json:"client"`
-	Ticket      contentRef `json:"ticket"`
-	AmountCents int64      `json:"amount_cents"`
-	Currency    string     `json:"currency"`
-	HoursAdded  *float64   `json:"hours_added,omitempty"`
-	DelayDays   int32      `json:"delay_days"`
-	IssuedAt    string     `json:"issued_at"`
+	Type    string     `json:"type"`
+	Format  int        `json:"format"`
+	Numero  int32      `json:"numero"`
+	Title   string     `json:"title"`
+	Scope   string     `json:"scope"`
+	Project contentRef `json:"project"`
+	Client  contentRef `json:"client"`
+	// Le ticket d'origine, quand le client le voit ; absent sinon.
+	Ticket      *contentRef `json:"ticket,omitempty"`
+	AmountCents int64       `json:"amount_cents"`
+	Currency    string      `json:"currency"`
+	HoursAdded  *float64    `json:"hours_added,omitempty"`
+	DelayDays   int32       `json:"delay_days"`
+	IssuedAt    string      `json:"issued_at"`
+	// Alea tire a l'emission. Sans lui, qui lit tout le contenu sauf le
+	// montant (un compte sans budgets.read) le retrouverait en essayant les
+	// montants jusqu'a retomber sur l'empreinte affichee.
+	Nonce string `json:"nonce"`
 }
 
 func (c amendmentContent) encode() ([]byte, error) {
@@ -521,6 +533,9 @@ func (s *AmendmentService) Issue(ctx context.Context, id, actor uuid.UUID, acces
 	if m.AmountCents == nil {
 		return AmendmentDetail{}, domain.ErrValidation.WithDetails(map[string]any{"amount_cents": "Chiffrez l'avenant avant de l'émettre"})
 	}
+	if strings.TrimSpace(m.Scope) == "" {
+		return AmendmentDetail{}, domain.ErrValidation.WithDetails(map[string]any{"scope": "Décrivez le périmètre avant d'émettre l'avenant"})
+	}
 
 	about, err := q.GetAmendment(ctx, id)
 	if err != nil {
@@ -538,14 +553,20 @@ func (s *AmendmentService) Issue(ctx context.Context, id, actor uuid.UUID, acces
 		return AmendmentDetail{}, fmt.Errorf("numero de l'avenant : %w", err)
 	}
 
+	nonce := make([]byte, 16)
+	if _, err := crand.Read(nonce); err != nil {
+		return AmendmentDetail{}, fmt.Errorf("alea de l'avenant : %w", err)
+	}
 	issuedAt := s.now().UTC().Truncate(time.Microsecond)
 	content := amendmentContent{
 		Type: "avenant", Format: 1, Numero: numero, Title: m.Title, Scope: m.Scope,
 		Project:     contentRef{ID: m.ProjectID, Name: about.ProjectName},
 		Client:      contentRef{ID: about.ClientID, Name: about.ClientName},
-		Ticket:      contentRef{ID: m.TicketID, Name: fmt.Sprintf("#%d %s", about.TicketNumero, about.TicketSubject)},
 		AmountCents: *m.AmountCents, Currency: "EUR", HoursAdded: m.HoursAdded, DelayDays: m.DelayDays,
-		IssuedAt: issuedAt.Format(time.RFC3339Nano),
+		IssuedAt: issuedAt.Format(time.RFC3339Nano), Nonce: hex.EncodeToString(nonce),
+	}
+	if about.TicketClientVisible {
+		content.Ticket = &contentRef{ID: m.TicketID, Name: fmt.Sprintf("#%d %s", about.TicketNumero, about.TicketSubject)}
 	}
 	raw, err := content.encode()
 	if err != nil {

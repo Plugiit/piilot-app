@@ -5,7 +5,7 @@
 -- rendent, l'usecase les retire pour qui n'a pas budgets.read.
 
 -- name: GetTicketForAmendment :one
-SELECT t.id, t.numero, t.subject, t.description, t.tracker, t.project_id, p.name AS project_name, p.is_internal
+SELECT t.id, t.numero, t.subject, t.description, t.tracker, t.client_visible, t.project_id, p.name AS project_name, p.is_internal
 FROM tickets t
 JOIN projects p ON p.id = t.project_id AND p.deleted_at IS NULL
 WHERE t.id = sqlc.arg('id') AND t.deleted_at IS NULL;
@@ -32,7 +32,7 @@ RETURNING id;
 -- Un avenant, son projet, son client et son ticket.
 SELECT sqlc.embed(m), p.name AS project_name, p.is_internal, p.hours_sold, p.due_on,
        c.id AS client_id, c.name AS client_name,
-       t.numero AS ticket_numero, t.subject AS ticket_subject
+       t.numero AS ticket_numero, t.subject AS ticket_subject, t.client_visible AS ticket_client_visible
 FROM project_amendments m
 JOIN projects p ON p.id = m.project_id AND p.deleted_at IS NULL
 JOIN clients c ON c.id = p.client_id

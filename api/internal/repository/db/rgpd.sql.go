@@ -551,6 +551,7 @@ SELECT m.id AS id,
            'content_sha256', encode(m.content_sha256, 'hex')))::jsonb AS data
 FROM project_amendments m
 WHERE m.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = $1::uuid)
+  AND m.issued_at IS NOT NULL
   AND m.id > $2::uuid
 ORDER BY m.id
 LIMIT $3
@@ -567,7 +568,8 @@ type RgpdClientAmendmentsRow struct {
 	Data []byte    `json:"data"`
 }
 
-// Client : les avenants de ses projets, contenu fige et empreinte compris.
+// Client : les avenants emis de ses projets, contenu fige et empreinte
+// compris. Un brouillon est un travail de l'agence, jamais soumis au client.
 func (q *Queries) RgpdClientAmendments(ctx context.Context, arg RgpdClientAmendmentsParams) ([]RgpdClientAmendmentsRow, error) {
 	rows, err := q.db.Query(ctx, rgpdClientAmendments, arg.Subject, arg.After, arg.PageSize)
 	if err != nil {

@@ -74,7 +74,7 @@ func (q *Queries) CreateAmendment(ctx context.Context, arg CreateAmendmentParams
 const getAmendment = `-- name: GetAmendment :one
 SELECT m.id, m.project_id, m.ticket_id, m.numero, m.title, m.scope, m.amount_cents, m.delay_days, m.hours_added, m.content, m.content_sha256, m.issued_at, m.issued_by, m.outcome, m.decided_at, m.withdrawn_at, m.applied_at, m.applied_by, m.replaces_id, m.created_by, m.created_at, m.updated_at, m.deleted_at, p.name AS project_name, p.is_internal, p.hours_sold, p.due_on,
        c.id AS client_id, c.name AS client_name,
-       t.numero AS ticket_numero, t.subject AS ticket_subject
+       t.numero AS ticket_numero, t.subject AS ticket_subject, t.client_visible AS ticket_client_visible
 FROM project_amendments m
 JOIN projects p ON p.id = m.project_id AND p.deleted_at IS NULL
 JOIN clients c ON c.id = p.client_id
@@ -83,15 +83,16 @@ WHERE m.id = $1 AND m.deleted_at IS NULL
 `
 
 type GetAmendmentRow struct {
-	ProjectAmendment ProjectAmendment `json:"project_amendment"`
-	ProjectName      string           `json:"project_name"`
-	IsInternal       bool             `json:"is_internal"`
-	HoursSold        float64          `json:"hours_sold"`
-	DueOn            *time.Time       `json:"due_on"`
-	ClientID         uuid.UUID        `json:"client_id"`
-	ClientName       string           `json:"client_name"`
-	TicketNumero     int64            `json:"ticket_numero"`
-	TicketSubject    string           `json:"ticket_subject"`
+	ProjectAmendment    ProjectAmendment `json:"project_amendment"`
+	ProjectName         string           `json:"project_name"`
+	IsInternal          bool             `json:"is_internal"`
+	HoursSold           float64          `json:"hours_sold"`
+	DueOn               *time.Time       `json:"due_on"`
+	ClientID            uuid.UUID        `json:"client_id"`
+	ClientName          string           `json:"client_name"`
+	TicketNumero        int64            `json:"ticket_numero"`
+	TicketSubject       string           `json:"ticket_subject"`
+	TicketClientVisible bool             `json:"ticket_client_visible"`
 }
 
 // Un avenant, son projet, son client et son ticket.
@@ -130,6 +131,7 @@ func (q *Queries) GetAmendment(ctx context.Context, id uuid.UUID) (GetAmendmentR
 		&i.ClientName,
 		&i.TicketNumero,
 		&i.TicketSubject,
+		&i.TicketClientVisible,
 	)
 	return i, err
 }
@@ -178,21 +180,22 @@ func (q *Queries) GetAmendmentDecision(ctx context.Context, amendmentID *uuid.UU
 
 const getTicketForAmendment = `-- name: GetTicketForAmendment :one
 
-SELECT t.id, t.numero, t.subject, t.description, t.tracker, t.project_id, p.name AS project_name, p.is_internal
+SELECT t.id, t.numero, t.subject, t.description, t.tracker, t.client_visible, t.project_id, p.name AS project_name, p.is_internal
 FROM tickets t
 JOIN projects p ON p.id = t.project_id AND p.deleted_at IS NULL
 WHERE t.id = $1 AND t.deleted_at IS NULL
 `
 
 type GetTicketForAmendmentRow struct {
-	ID          uuid.UUID `json:"id"`
-	Numero      int64     `json:"numero"`
-	Subject     string    `json:"subject"`
-	Description string    `json:"description"`
-	Tracker     string    `json:"tracker"`
-	ProjectID   uuid.UUID `json:"project_id"`
-	ProjectName string    `json:"project_name"`
-	IsInternal  bool      `json:"is_internal"`
+	ID            uuid.UUID `json:"id"`
+	Numero        int64     `json:"numero"`
+	Subject       string    `json:"subject"`
+	Description   string    `json:"description"`
+	Tracker       string    `json:"tracker"`
+	ClientVisible bool      `json:"client_visible"`
+	ProjectID     uuid.UUID `json:"project_id"`
+	ProjectName   string    `json:"project_name"`
+	IsInternal    bool      `json:"is_internal"`
 }
 
 // Avenants : partis d'un ticket evolution, chiffres, emis, tranches par le
@@ -209,6 +212,7 @@ func (q *Queries) GetTicketForAmendment(ctx context.Context, id uuid.UUID) (GetT
 		&i.Subject,
 		&i.Description,
 		&i.Tracker,
+		&i.ClientVisible,
 		&i.ProjectID,
 		&i.ProjectName,
 		&i.IsInternal,

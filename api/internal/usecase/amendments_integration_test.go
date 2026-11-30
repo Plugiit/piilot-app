@@ -46,13 +46,17 @@ func TestUnAvenantChiffreEstAccepteEtReporteUneFois(t *testing.T) {
 	a := newPortalClient(t, pool)
 	purgeEvidence(t, pool, a.projectID)
 	ticketID := newTicket(t, pool, a.projectID, admin, "evolution")
+	if _, err := pool.Exec(ctx, `UPDATE tickets SET client_visible = true WHERE id = $1`, ticketID); err != nil {
+		t.Fatal(err)
+	}
 
-	// L'equipe redige, sans voir ni ecrire de montant.
+	// L'equipe redige depuis la demande du client, sans voir ni ecrire de
+	// montant.
 	draft, err := svc.CreateFromTicket(ctx, ticketID, admin, team)
 	if err != nil {
 		t.Fatalf("brouillon : %v", err)
 	}
-	if draft.Status != usecase.AmendmentStatusDraft || draft.Scope == "" || !draft.BudgetHidden {
+	if draft.Status != usecase.AmendmentStatusDraft || draft.Title != "Ajouter une page Carrières" || draft.Scope == "" || !draft.BudgetHidden {
 		t.Fatalf("brouillon : %+v", draft)
 	}
 	if _, err := svc.Update(ctx, draft.ID, usecase.UpdateAmendmentInput{AmountCents: ptr(int64(125000))}, team); !errors.Is(err, domain.ErrForbidden) {
@@ -74,6 +78,13 @@ func TestUnAvenantChiffreEstAccepteEtReporteUneFois(t *testing.T) {
 	}
 	if issued.Status != usecase.AmendmentStatusPending || issued.Numero == nil || *issued.Numero != 1 || issued.Sha256 == "" {
 		t.Fatalf("avenant emis : %+v", issued)
+	}
+	// Le contenu fige porte un alea : l'empreinte ne se retrouve pas en
+	// essayant les montants. Le ticket, visible du client, y est cite.
+	if n := countRows(t, pool, `SELECT count(*) FROM project_amendments
+		WHERE id = $1 AND length(convert_from(content, 'UTF8')::jsonb->>'nonce') = 32
+		  AND convert_from(content, 'UTF8')::jsonb ? 'ticket'`, draft.ID); n != 1 {
+		t.Fatal("contenu fige sans alea ou sans ticket")
 	}
 	if p, _ := pendingOf(t, pool, a.projectID); p != 1 {
 		t.Fatalf("en attente du client : %d", p)
@@ -169,10 +180,14 @@ func TestUnAvenantPartDUneEvolutionSEmetChiffreEtSeRetire(t *testing.T) {
 		t.Fatalf("avenant sur une anomalie : %v", err)
 	}
 
+	// Un ticket ouvert par l'equipe reste interne : rien n'en est repris.
 	ticketID := newTicket(t, pool, a.projectID, admin, "evolution")
 	draft, err := svc.CreateFromTicket(ctx, ticketID, admin, agency)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if draft.Title != "Nouvel avenant" || draft.Scope != "" {
+		t.Fatalf("brouillon d'un ticket interne : %q, %q", draft.Title, draft.Scope)
 	}
 	if _, err := svc.Issue(ctx, draft.ID, admin, agency); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("emission sans montant : %v", err)
@@ -183,8 +198,18 @@ func TestUnAvenantPartDUneEvolutionSEmetChiffreEtSeRetire(t *testing.T) {
 	if _, err := svc.Update(ctx, draft.ID, usecase.UpdateAmendmentInput{AmountCents: ptr(int64(90000))}, agency); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := svc.Issue(ctx, draft.ID, admin, agency); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("emission sans perimetre : %v", err)
+	}
+	if _, err := svc.Update(ctx, draft.ID, usecase.UpdateAmendmentInput{Scope: ptr("Une page Carrières.")}, agency); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := svc.Issue(ctx, draft.ID, admin, agency); err != nil {
 		t.Fatal(err)
+	}
+	if n := countRows(t, pool, `SELECT count(*) FROM project_amendments
+		WHERE id = $1 AND NOT convert_from(content, 'UTF8')::jsonb ? 'ticket'`, draft.ID); n != 1 {
+		t.Fatal("le contenu fige cite un ticket interne")
 	}
 
 	page, err := svc.PortalGet(ctx, a.userID, draft.ID)

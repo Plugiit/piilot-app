@@ -22,6 +22,7 @@ import {
   amendmentLabel,
   centsInput,
   formatAmount,
+  formatHours as hours,
   parseDecimal,
   parseEuros,
 } from '@/features/amendments/format'
@@ -60,10 +61,6 @@ function failure(error: unknown, fallback: string) {
 function day(value: string | null): string {
   const date = parseApiDate(value)
   return date === null ? 'aucune' : DAY.format(date)
-}
-
-function hours(value: number): string {
-  return `${value.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} h`
 }
 
 function AmendmentPage() {
@@ -346,7 +343,9 @@ function DraftEditor({ amendment, projectId }: { amendment: AmendmentDetail; pro
             <p className="text-muted-foreground text-[14px]">
               {amendment.amount_cents === null
                 ? 'Chiffrez l’avenant avant de l’émettre.'
-                : `Le client l’accepte ou le refuse sur le portail.${dirty ? ' Enregistrez le brouillon avant de l’émettre.' : ''}`}
+                : amendment.scope.trim() === ''
+                  ? 'Décrivez le périmètre avant d’émettre l’avenant.'
+                  : `Le client l’accepte ou le refuse sur le portail.${dirty ? ' Enregistrez le brouillon avant de l’émettre.' : ''}`}
             </p>
             <Button
               type="button"
@@ -502,12 +501,19 @@ function IssuedAmendment({
           ) : preview !== null && canApply ? (
             <>
               <ul className="text-muted-foreground flex flex-col gap-0.5">
-                <li>
-                  Heures vendues : {hours(preview.hours_sold_before)} → {hours(preview.hours_sold_after)}
-                </li>
-                <li>
-                  Échéance : {day(preview.due_on_before)} → {day(preview.due_on_after)}
-                </li>
+                {preview.hours_sold_after !== preview.hours_sold_before && (
+                  <li>
+                    Heures vendues : {hours(preview.hours_sold_before)} → {hours(preview.hours_sold_after)}
+                  </li>
+                )}
+                {preview.due_on_after !== preview.due_on_before && (
+                  <li>
+                    Échéance : {day(preview.due_on_before)} → {day(preview.due_on_after)}
+                  </li>
+                )}
+                {preview.hours_sold_after === preview.hours_sold_before && preview.due_on_after === preview.due_on_before && (
+                  <li>Ni heures ni échéance à changer : le report marque seulement l’avenant comme pris en compte.</li>
+                )}
               </ul>
               <Button
                 type="button"

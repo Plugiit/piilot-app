@@ -1642,7 +1642,8 @@ type Querier interface {
 	RgpdClientAcceptanceReservations(ctx context.Context, arg RgpdClientAcceptanceReservationsParams) ([]RgpdClientAcceptanceReservationsRow, error)
 	// Client : les accuses donnes sur ses projets.
 	RgpdClientAcknowledgements(ctx context.Context, arg RgpdClientAcknowledgementsParams) ([]RgpdClientAcknowledgementsRow, error)
-	// Client : les avenants de ses projets, contenu fige et empreinte compris.
+	// Client : les avenants emis de ses projets, contenu fige et empreinte
+	// compris. Un brouillon est un travail de l'agence, jamais soumis au client.
 	RgpdClientAmendments(ctx context.Context, arg RgpdClientAmendmentsParams) ([]RgpdClientAmendmentsRow, error)
 	// Client : la liste des fichiers de ses projets, de leurs taches et de leurs tickets.
 	RgpdClientAttachments(ctx context.Context, arg RgpdClientAttachmentsParams) ([]RgpdClientAttachmentsRow, error)

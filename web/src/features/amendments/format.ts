@@ -18,9 +18,14 @@ export const PORTAL_AMENDMENT_STATUS: Record<AmendmentStatus, { label: string; c
 
 const EUROS = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' })
 
-/** « 1 250,00 € HT » ; un tiret quand le montant n'est pas visible. */
+/** « 1 250,00 € HT », insecable ; un tiret quand le montant n'est pas visible. */
 export function formatAmount(cents: number | null | undefined): string {
-  return cents === null || cents === undefined ? '—' : `${EUROS.format(cents / 100)} HT`
+  return cents === null || cents === undefined ? '—' : `${EUROS.format(cents / 100)}\u00a0HT`
+}
+
+/** « 12,5 h », insecable. */
+export function formatHours(hours: number): string {
+  return `${hours.toLocaleString('fr-FR', { maximumFractionDigits: 2 })}\u00a0h`
 }
 
 /** « avenant n° 2 », ou « avenant » pour un brouillon. */

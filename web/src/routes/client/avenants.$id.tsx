@@ -8,7 +8,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { portalAmendmentQuery, useDecideAmendment } from '@/features/amendments/api'
-import { formatAmount, PORTAL_AMENDMENT_STATUS } from '@/features/amendments/format'
+import { formatAmount, formatHours, PORTAL_AMENDMENT_STATUS } from '@/features/amendments/format'
 import { StatusPill } from '@/features/projects/ui'
 import { HttpError } from '@/lib/api'
 import type { PortalAmendment } from '@/types/api'
@@ -49,7 +49,7 @@ function ClientAmendmentPage() {
   const status = PORTAL_AMENDMENT_STATUS[amendment.status]
   const terms = [formatAmount(amendment.amount_cents)]
   if (amendment.hours_added !== null) {
-    terms.push(`${amendment.hours_added.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} h de travail en plus`)
+    terms.push(`${formatHours(amendment.hours_added)} de travail en plus`)
   }
   if (amendment.delay_days > 0) {
     terms.push(`délai allongé de ${amendment.delay_days} jour${amendment.delay_days > 1 ? 's' : ''}`)

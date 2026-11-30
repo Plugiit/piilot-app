@@ -196,8 +196,8 @@ function ClientProjectPage() {
                 {project.documents_pending > 0 && (
                   <Link to="." hash="documents" className="text-brand text-[14px] font-medium hover:underline">
                     {project.documents_pending === 1
-                      ? 'Un document ou un procès-verbal attend votre réponse'
-                      : `${project.documents_pending} documents ou procès-verbaux attendent votre réponse`}
+                      ? 'Une pièce attend votre réponse'
+                      : `${project.documents_pending} pièces attendent votre réponse`}
                   </Link>
                 )}
               </div>

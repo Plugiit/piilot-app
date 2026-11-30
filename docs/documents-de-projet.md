@@ -503,8 +503,17 @@ CREATE INDEX project_amendments_ticket_idx ON project_amendments (ticket_id);
 
 Précisions du lot 4 :
 
-- **Brouillon prérempli.** Le titre vaut « Avenant : » suivi du sujet du
-  ticket, le périmètre reprend sa description. Un avenant retiré ou refusé
+- **Brouillon prérempli, si le client voit le ticket.** Quand la demande
+  vient du client, le titre reprend le sujet du ticket (« Avenant n° 2 » le
+  précède partout où il s'affiche) et le périmètre sa description. Un ticket
+  ouvert par l'équipe reste interne : le brouillon s'appelle « Nouvel
+  avenant », son périmètre est vide, et l'émission exige un périmètre. Le
+  contenu figé ne cite le ticket que si le client le voit.
+- **Empreinte non devinable.** Le contenu figé porte un aléa de 16 octets
+  (`nonce`). Sans lui, un compte qui lit tout sauf le montant le
+  retrouverait en essayant les montants jusqu'à l'empreinte affichée.
+- **Export RGPD** : les avenants émis seulement ; un brouillon est un travail
+  de l'agence, jamais soumis au client. Un avenant retiré ou refusé
   est remplacé par le brouillon suivant du même ticket (`replaces_id`, posé
   par le serveur). L'API accepte plusieurs avenants par ticket ; l'écran
   masque « Rédiger un avenant » tant qu'un brouillon ou un avenant en attente
