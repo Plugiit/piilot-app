@@ -19559,7 +19559,8 @@
           "submitted_at",
           "submitter",
           "decided_at",
-          "feedback"
+          "feedback",
+          "report_numero"
         ],
         "properties": {
           "id": {
@@ -19599,6 +19600,11 @@
           },
           "feedback": {
             "type": "string"
+          },
+          "report_numero": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Numero du PV de recette dont la cloture a valide la version ; nul pour une decision rendue dans le circuit des livrables."
           }
         }
       },
@@ -19702,7 +19708,8 @@
           "decided_at",
           "decider",
           "decider_role",
-          "feedback"
+          "feedback",
+          "report_numero"
         ],
         "properties": {
           "id": {
@@ -19759,6 +19766,11 @@
           },
           "feedback": {
             "type": "string"
+          },
+          "report_numero": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Numero du PV de recette dont la cloture a valide la version ; nul pour une decision rendue dans le circuit des livrables."
           }
         }
       },
@@ -22383,7 +22395,8 @@
           "decision",
           "decided_at",
           "decided_by",
-          "feedback"
+          "feedback",
+          "report_numero"
         ],
         "properties": {
           "numero": {
@@ -22423,6 +22436,11 @@
           },
           "feedback": {
             "type": "string"
+          },
+          "report_numero": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Numero du PV de recette dont la cloture a valide la version ; nul pour une decision rendue dans le circuit des livrables."
           }
         }
       },
@@ -29822,6 +29840,15 @@
           "outdated": {
             "type": "boolean",
             "description": "Brouillon : une version plus recente est arrivee depuis."
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "en_attente",
+              "valide",
+              "retours"
+            ],
+            "description": "Decision actuelle de la version recettee dans le circuit des livrables. A la cloture du PV, une version en attente passe validee ; une version en retours le reste."
           }
         },
         "required": [
@@ -29832,7 +29859,8 @@
           "size_bytes",
           "url",
           "sha256",
-          "outdated"
+          "outdated",
+          "decision"
         ]
       },
       "AcceptanceCandidate": {

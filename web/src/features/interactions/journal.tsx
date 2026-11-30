@@ -65,7 +65,9 @@ function eventSentence(item: Interaction): string {
     case 'project_created':
       return `Projet « ${title} » créé`
     case 'deliverable_validated':
-      return `Livrable « ${title} » validé${typeof item.payload.version === 'number' ? ` en V${item.payload.version}` : ''}`
+      return `Livrable « ${title} » validé${typeof item.payload.version === 'number' ? ` en V${item.payload.version}` : ''}${
+        typeof item.payload.report_numero === 'number' ? ` par le PV de recette n° ${item.payload.report_numero}` : ''
+      }`
     case 'ticket_opened':
       return `Ticket ${typeof item.payload.numero === 'number' ? `#${item.payload.numero} ` : ''}« ${title} » ouvert`
     default:

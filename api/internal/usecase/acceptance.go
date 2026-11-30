@@ -141,6 +141,10 @@ type AcceptanceItem struct {
 	Sha256 string `json:"sha256"`
 	// Brouillon : une version plus recente est arrivee depuis.
 	Outdated bool `json:"outdated"`
+	// Decision actuelle de la version recettee dans le circuit des livrables :
+	// en_attente, valide ou retours. A la cloture, le PV valide les versions
+	// en attente ; une version en retours le reste.
+	Decision string `json:"decision"`
 }
 
 // AcceptanceCandidate est un livrable du projet qu'un brouillon peut retenir.
@@ -629,6 +633,9 @@ func (s *AcceptanceService) Get(ctx context.Context, id uuid.UUID, access Docume
 			return AcceptanceReportDetail{}, err
 		}
 		out.Items = content.items()
+		if err := s.itemDecisions(ctx, r.ID, out.Items); err != nil {
+			return AcceptanceReportDetail{}, err
+		}
 	} else if err := s.draftItems(ctx, &out); err != nil {
 		return AcceptanceReportDetail{}, err
 	}
@@ -703,6 +710,7 @@ func (s *AcceptanceService) draftItems(ctx context.Context, out *AcceptanceRepor
 			VersionID:   it.DeliverableVersionID, Version: it.Numero, URL: it.Url,
 			Filename: textOf(it.AttachmentFilename), SizeBytes: sizeOf(it.AttachmentSizeBytes),
 			Outdated: it.CurrentVersionID == nil || *it.CurrentVersionID != it.DeliverableVersionID,
+			Decision: it.Decision,
 		})
 	}
 	candidates, err := s.q.ListAcceptanceCandidates(ctx, out.Project.ID)
@@ -1024,6 +1032,23 @@ func (c acceptanceContent) items() []AcceptanceItem {
 	return out
 }
 
+// itemDecisions pose sur les livrables d'un PV la decision du jour de leur
+// version recettee.
+func (s *AcceptanceService) itemDecisions(ctx context.Context, reportID uuid.UUID, items []AcceptanceItem) error {
+	rows, err := s.q.ListAcceptanceItemDecisions(ctx, reportID)
+	if err != nil {
+		return fmt.Errorf("decisions des livrables du PV : %w", err)
+	}
+	decisions := make(map[uuid.UUID]string, len(rows))
+	for _, row := range rows {
+		decisions[row.DeliverableVersionID] = row.Decision
+	}
+	for i := range items {
+		items[i].Decision = decisions[items[i].VersionID]
+	}
+	return nil
+}
+
 // acceptanceStatement compose la phrase que le client valide. Elle ne depend
 // que du PV fige et du nom du client : la phrase affichee et celle qui
 // s'ecrit dans l'accuse sont la meme.
@@ -1141,6 +1166,9 @@ func (s *AcceptanceService) PortalGet(ctx context.Context, userID, id uuid.UUID)
 		Items: content.items(), Terms: termsOf(r), IssuedAt: *r.IssuedAt, Sha256: fingerprint,
 		DecidedAt: r.DecidedAt, WarrantyEndsOn: formatDate(r.WarrantyEndsOn), ClosedAt: r.ClosedAt,
 		Reservations: []AcceptanceReservation{},
+	}
+	if err := s.itemDecisions(ctx, r.ID, out.Items); err != nil {
+		return PortalAcceptanceReport{}, err
 	}
 
 	if r.Outcome == nil {
@@ -1336,6 +1364,9 @@ func (s *AcceptanceService) Decide(ctx context.Context, in AcceptanceDecisionInp
 	if err := s.notify(ctx, q, report, row.ProjectName, NotifyAcceptanceDecided, in.UserID, map[string]any{"outcome": in.Outcome}); err != nil {
 		return PortalAcceptanceReport{}, err
 	}
+	if err := s.traceValidatedDeliverables(ctx, q, report); err != nil {
+		return PortalAcceptanceReport{}, err
+	}
 
 	if s.mailEnabled {
 		msg, err := mailer.AcceptanceReceipt(
@@ -1436,6 +1467,72 @@ func (s *AcceptanceService) notify(
 	return deliver(ctx, q, s.bus, notice{
 		Kind: kind, ActorID: actor, Payload: payload, ProjectID: &projectID, Recipients: recipients,
 	})
+}
+
+// traceValidatedDeliverables laisse, pour chaque livrable que la cloture du PV
+// vient de valider, la meme trace qu'une validation par le client :
+// notification a l'equipe, evenement du projet, journal d'audit. La decision
+// elle-meme est posee en base par declencheur (000069), quel que soit le
+// chemin de la cloture.
+//
+// Appelee une fois par cloture : a la reponse sans reserves, a la recette
+// tacite, ou a l'annonce de la cloture par la levee de la derniere reserve.
+// Ces trois chemins s'excluent : les deux premiers marquent la cloture comme
+// annoncee.
+func (s *AcceptanceService) traceValidatedDeliverables(ctx context.Context, q *db.Queries, r db.AcceptanceReport) error {
+	rows, err := q.ListDeliverablesValidatedByReport(ctx, r.ID)
+	if err != nil {
+		return fmt.Errorf("livrables valides par le PV : %w", err)
+	}
+	var numero int32
+	if r.Numero != nil {
+		numero = *r.Numero
+	}
+
+	for _, v := range rows {
+		actor := uuid.Nil
+		if v.DecidedBy != nil {
+			actor = *v.DecidedBy
+		}
+		recipients, err := q.ListDeliverableNotificationRecipients(ctx, db.ListDeliverableNotificationRecipientsParams{
+			DeliverableID: v.DeliverableID, ActorID: actor,
+		})
+		if err != nil {
+			return fmt.Errorf("recherche des destinataires : %w", err)
+		}
+		projectID, deliverableID := v.ProjectID, v.DeliverableID
+		if err := deliver(ctx, q, s.bus, notice{
+			Kind: NotifyDeliverableValidated, ActorID: actor,
+			Payload: map[string]any{
+				"title": v.Title, "project": v.ProjectName, "version": v.Numero,
+				"report_id": r.ID, "report_numero": numero,
+			},
+			ProjectID: &projectID, DeliverableID: &deliverableID, Recipients: recipients,
+		}); err != nil {
+			return err
+		}
+
+		if err := recordProjectEvent(ctx, q, v.ProjectID, InteractionDeliverableValidated, v.DecidedBy, map[string]any{
+			"title": v.Title, "version": v.Numero, "report_numero": numero,
+		}); err != nil {
+			return err
+		}
+
+		details, err := json.Marshal(map[string]any{
+			"decision": "valide", "version": v.Numero, "decided_at": v.DecidedAt,
+			"report_id": r.ID, "report_numero": numero,
+		})
+		if err != nil {
+			return fmt.Errorf("details de l'audit : %w", err)
+		}
+		if err := q.InsertAudit(ctx, db.InsertAuditParams{
+			ActorID: v.DecidedBy, ActorEmail: v.DeciderEmail, Action: "acceptance.deliverable_validated",
+			TargetType: "deliverable", TargetID: v.DeliverableID.String(), Details: details,
+		}); err != nil {
+			return fmt.Errorf("audit : %w", err)
+		}
+	}
+	return nil
 }
 
 // --- Tache de fond ------------------------------------------------------------
@@ -1552,6 +1649,9 @@ func (s *AcceptanceService) advance(ctx context.Context, id uuid.UUID, now time.
 	}
 
 	if err := s.notify(ctx, q, decided.AcceptanceReport, about.ProjectName, NotifyAcceptanceTacit, uuid.Nil, nil); err != nil {
+		return false, false, err
+	}
+	if err := s.traceValidatedDeliverables(ctx, q, decided.AcceptanceReport); err != nil {
 		return false, false, err
 	}
 	if err := s.mailPortal(ctx, q, r.ProjectID, func(email, firstname string) (mailer.Message, error) {
@@ -1673,6 +1773,9 @@ func (s *AcceptanceService) announceClosure(ctx context.Context, id uuid.UUID) (
 	}
 
 	if err := s.notify(ctx, q, r, about.ProjectName, NotifyAcceptanceClosed, uuid.Nil, nil); err != nil {
+		return false, err
+	}
+	if err := s.traceValidatedDeliverables(ctx, q, r); err != nil {
 		return false, err
 	}
 	if r.Numero != nil {

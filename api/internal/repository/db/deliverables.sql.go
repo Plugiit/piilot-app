@@ -162,13 +162,16 @@ SELECT
     s.lastname   AS submitter_lastname,
     s.avatar_url AS submitter_avatar_url,
     ms.id    AS milestone_id,
-    ms.title AS milestone_title
+    ms.title AS milestone_title,
+    -- Le PV dont la cloture a valide la version courante, s'il y en a un.
+    ar.numero AS report_numero
 FROM deliverables d
 JOIN projects p ON p.id = d.project_id AND p.deleted_at IS NULL
 JOIN clients c ON c.id = p.client_id AND c.deleted_at IS NULL
 LEFT JOIN deliverable_versions v ON v.id = d.current_version_id
 LEFT JOIN users s ON s.id = v.submitted_by AND s.deleted_at IS NULL
 LEFT JOIN milestones ms ON ms.id = d.milestone_id
+LEFT JOIN acceptance_reports ar ON ar.id = v.decided_by_report
 WHERE d.id = $1 AND d.deleted_at IS NULL
 `
 
@@ -194,6 +197,7 @@ type GetDeliverableRow struct {
 	SubmitterAvatarUrl *string    `json:"submitter_avatar_url"`
 	MilestoneID        *uuid.UUID `json:"milestone_id"`
 	MilestoneTitle     *string    `json:"milestone_title"`
+	ReportNumero       *int32     `json:"report_numero"`
 }
 
 // Un livrable et sa version courante, aux memes colonnes que la liste : le
@@ -223,6 +227,7 @@ func (q *Queries) GetDeliverable(ctx context.Context, id uuid.UUID) (GetDelivera
 		&i.SubmitterAvatarUrl,
 		&i.MilestoneID,
 		&i.MilestoneTitle,
+		&i.ReportNumero,
 	)
 	return i, err
 }
@@ -270,10 +275,13 @@ SELECT
     r.avatar_url AS decider_avatar_url,
     -- A quel titre la decision a ete rendue : le client lui-meme, ou l'agence
     -- qui enregistre une reponse recue ailleurs. Les deux portent le droit.
-    r.role       AS decider_role
+    r.role       AS decider_role,
+    -- Le PV dont la cloture a valide la version, s'il y en a un.
+    ar.numero    AS report_numero
 FROM deliverable_versions v
 LEFT JOIN users s ON s.id = v.submitted_by AND s.deleted_at IS NULL
 LEFT JOIN users r ON r.id = v.decided_by AND r.deleted_at IS NULL
+LEFT JOIN acceptance_reports ar ON ar.id = v.decided_by_report
 WHERE v.deliverable_id = $1
 ORDER BY v.numero
 `
@@ -296,6 +304,7 @@ type ListDeliverableVersionsRow struct {
 	DeciderLastname    *string    `json:"decider_lastname"`
 	DeciderAvatarUrl   *string    `json:"decider_avatar_url"`
 	DeciderRole        *string    `json:"decider_role"`
+	ReportNumero       *int32     `json:"report_numero"`
 }
 
 // Le fil complet d'un livrable, de la premiere version a la derniere : c'est
@@ -327,6 +336,7 @@ func (q *Queries) ListDeliverableVersions(ctx context.Context, deliverableID uui
 			&i.DeciderLastname,
 			&i.DeciderAvatarUrl,
 			&i.DeciderRole,
+			&i.ReportNumero,
 		); err != nil {
 			return nil, err
 		}
@@ -361,13 +371,16 @@ SELECT
     s.lastname   AS submitter_lastname,
     s.avatar_url AS submitter_avatar_url,
     ms.id    AS milestone_id,
-    ms.title AS milestone_title
+    ms.title AS milestone_title,
+    -- Le PV dont la cloture a valide la version courante, s'il y en a un.
+    ar.numero AS report_numero
 FROM deliverables d
 JOIN projects p ON p.id = d.project_id AND p.deleted_at IS NULL
 JOIN clients c ON c.id = p.client_id AND c.deleted_at IS NULL
 LEFT JOIN deliverable_versions v ON v.id = d.current_version_id
 LEFT JOIN users s ON s.id = v.submitted_by AND s.deleted_at IS NULL
 LEFT JOIN milestones ms ON ms.id = d.milestone_id
+LEFT JOIN acceptance_reports ar ON ar.id = v.decided_by_report
 WHERE d.deleted_at IS NULL
   AND ($1::text IS NULL
        OR coalesce(v.decision, 'brouillon') = $1::text)
@@ -408,6 +421,7 @@ type ListDeliverablesRow struct {
 	SubmitterAvatarUrl *string    `json:"submitter_avatar_url"`
 	MilestoneID        *uuid.UUID `json:"milestone_id"`
 	MilestoneTitle     *string    `json:"milestone_title"`
+	ReportNumero       *int32     `json:"report_numero"`
 }
 
 // Livrables.
@@ -459,6 +473,7 @@ func (q *Queries) ListDeliverables(ctx context.Context, arg ListDeliverablesPara
 			&i.SubmitterAvatarUrl,
 			&i.MilestoneID,
 			&i.MilestoneTitle,
+			&i.ReportNumero,
 		); err != nil {
 			return nil, err
 		}

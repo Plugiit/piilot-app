@@ -102,7 +102,9 @@ function sentence(item: AppNotification): ReactNode {
     case 'ticket_status_changed':
       return `${who} a passé le ticket ${ticket} en ${ticketStatusLabel(item.payload.to)}`
     case 'deliverable_validated':
-      return `${who} a validé « ${title} »`
+      return typeof item.payload.report_numero === 'number'
+        ? `« ${title} » est validé par le PV de recette n° ${item.payload.report_numero}`
+        : `${who} a validé « ${title} »`
     case 'deliverable_feedback':
       return `${who} a renvoyé des retours sur « ${title} »`
     case 'document_accepted':

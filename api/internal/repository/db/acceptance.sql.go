@@ -426,6 +426,41 @@ func (q *Queries) ListAcceptanceCandidates(ctx context.Context, projectID uuid.U
 	return items, nil
 }
 
+const listAcceptanceItemDecisions = `-- name: ListAcceptanceItemDecisions :many
+SELECT i.deliverable_version_id, v.decision
+FROM acceptance_report_items i
+JOIN deliverable_versions v ON v.id = i.deliverable_version_id
+WHERE i.report_id = $1
+`
+
+type ListAcceptanceItemDecisionsRow struct {
+	DeliverableVersionID uuid.UUID `json:"deliverable_version_id"`
+	Decision             string    `json:"decision"`
+}
+
+// La decision actuelle de chaque version recettee, dans le circuit des
+// livrables : un PV emis lit ses livrables dans son contenu fige, et leur etat
+// du jour ici.
+func (q *Queries) ListAcceptanceItemDecisions(ctx context.Context, reportID uuid.UUID) ([]ListAcceptanceItemDecisionsRow, error) {
+	rows, err := q.db.Query(ctx, listAcceptanceItemDecisions, reportID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAcceptanceItemDecisionsRow{}
+	for rows.Next() {
+		var i ListAcceptanceItemDecisionsRow
+		if err := rows.Scan(&i.DeliverableVersionID, &i.Decision); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAcceptanceNotificationRecipients = `-- name: ListAcceptanceNotificationRecipients :many
 SELECT DISTINCT u.id
 FROM users u
@@ -627,6 +662,62 @@ func (q *Queries) ListAcceptanceReservations(ctx context.Context, reportID uuid.
 			&i.TicketNumero,
 			&i.TicketSubject,
 			&i.TicketStatus,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDeliverablesValidatedByReport = `-- name: ListDeliverablesValidatedByReport :many
+SELECT v.id AS version_id, v.numero, v.decided_at, v.decided_by,
+       d.id AS deliverable_id, d.title, d.project_id, p.name AS project_name,
+       coalesce(u.email, '')::text AS decider_email
+FROM deliverable_versions v
+JOIN deliverables d ON d.id = v.deliverable_id
+JOIN projects p ON p.id = d.project_id
+LEFT JOIN users u ON u.id = v.decided_by
+WHERE v.decided_by_report = $1::uuid
+ORDER BY d.title, d.id
+`
+
+type ListDeliverablesValidatedByReportRow struct {
+	VersionID     uuid.UUID  `json:"version_id"`
+	Numero        int32      `json:"numero"`
+	DecidedAt     *time.Time `json:"decided_at"`
+	DecidedBy     *uuid.UUID `json:"decided_by"`
+	DeliverableID uuid.UUID  `json:"deliverable_id"`
+	Title         string     `json:"title"`
+	ProjectID     uuid.UUID  `json:"project_id"`
+	ProjectName   string     `json:"project_name"`
+	DeciderEmail  string     `json:"decider_email"`
+}
+
+// Les versions que la cloture d'un PV a validees (000069) : de quoi laisser
+// la meme trace qu'une validation par le client.
+func (q *Queries) ListDeliverablesValidatedByReport(ctx context.Context, reportID uuid.UUID) ([]ListDeliverablesValidatedByReportRow, error) {
+	rows, err := q.db.Query(ctx, listDeliverablesValidatedByReport, reportID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDeliverablesValidatedByReportRow{}
+	for rows.Next() {
+		var i ListDeliverablesValidatedByReportRow
+		if err := rows.Scan(
+			&i.VersionID,
+			&i.Numero,
+			&i.DecidedAt,
+			&i.DecidedBy,
+			&i.DeliverableID,
+			&i.Title,
+			&i.ProjectID,
+			&i.ProjectName,
+			&i.DeciderEmail,
 		); err != nil {
 			return nil, err
 		}

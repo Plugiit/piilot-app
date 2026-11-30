@@ -369,18 +369,19 @@ type Deliverable struct {
 }
 
 type DeliverableVersion struct {
-	ID            uuid.UUID  `json:"id"`
-	DeliverableID uuid.UUID  `json:"deliverable_id"`
-	Numero        int32      `json:"numero"`
-	AttachmentID  *uuid.UUID `json:"attachment_id"`
-	Url           string     `json:"url"`
-	SubmittedAt   time.Time  `json:"submitted_at"`
-	SubmittedBy   *uuid.UUID `json:"submitted_by"`
-	Decision      string     `json:"decision"`
-	DecidedAt     *time.Time `json:"decided_at"`
-	DecidedBy     *uuid.UUID `json:"decided_by"`
-	Feedback      string     `json:"feedback"`
-	RemindedAt    *time.Time `json:"reminded_at"`
+	ID              uuid.UUID  `json:"id"`
+	DeliverableID   uuid.UUID  `json:"deliverable_id"`
+	Numero          int32      `json:"numero"`
+	AttachmentID    *uuid.UUID `json:"attachment_id"`
+	Url             string     `json:"url"`
+	SubmittedAt     time.Time  `json:"submitted_at"`
+	SubmittedBy     *uuid.UUID `json:"submitted_by"`
+	Decision        string     `json:"decision"`
+	DecidedAt       *time.Time `json:"decided_at"`
+	DecidedBy       *uuid.UUID `json:"decided_by"`
+	Feedback        string     `json:"feedback"`
+	RemindedAt      *time.Time `json:"reminded_at"`
+	DecidedByReport *uuid.UUID `json:"decided_by_report"`
 }
 
 type Deployment struct {

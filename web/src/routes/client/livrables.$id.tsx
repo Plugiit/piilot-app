@@ -136,6 +136,7 @@ function Decision({ version }: { version: PortalVersion }) {
         {version.decision === 'valide' ? 'Validée' : 'Retours envoyés'}
         {version.decided_at !== null && ` le ${WHEN.format(new Date(version.decided_at))}`}
         {version.decided_by !== '' && ` par ${version.decided_by}`}
+        {version.report_numero !== null && `, avec le procès-verbal de recette n° ${version.report_numero}`}
       </p>
       {version.feedback !== '' && (
         <blockquote className="border-l-2 border-[#e3e4e6] pl-3 text-[14px] leading-[1.6] whitespace-pre-line text-[#4b4b4f]">
