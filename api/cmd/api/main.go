@@ -55,7 +55,9 @@ func main() {
 	}
 
 	if err := run(cfg, log); err != nil {
-		log.Error("arret sur erreur", "error", err)
+		// La version dans le log d'arret : c'est la premiere chose a verifier
+		// quand le demarrage echoue sur le schema.
+		log.Error("arret sur erreur", "error", err, "version", version)
 		os.Exit(1)
 	}
 }
