@@ -27,7 +27,7 @@ test.describe('Livrable', () => {
 
     // L'equipe le voit valide.
     await page.reload()
-    await expect(deliverableStatus(page, title)).toHaveText('Validé')
+    await expect(deliverableStatus(page, title)).toHaveText('Validé et archivé')
   })
 
   test('le client demande des retours sur un livrable', async ({ page, pageAs, api }) => {
