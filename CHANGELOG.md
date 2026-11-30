@@ -11,7 +11,7 @@ de release GitHub. Voir « Publier une version » dans le README.
 
 <!-- releases -->
 
-## [1.6.1] — Correctifs
+## [1.6.1] — Correctifs · 2026-11-30
 
 Cette version corrige la publication des images. Une release rejouée ne peut plus faire reculer `latest`, et une instance qui tire par erreur une image plus ancienne que sa base s'arrête avec un message clair au lieu de redémarrer sans explication.
 

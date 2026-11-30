@@ -304,7 +304,7 @@ fichier `VERSION` à chaque release : il indique toujours la version en cours.
 Historique détaillé dans [CHANGELOG.md](CHANGELOG.md).
 
 <!-- roadmap:readme -->
-**Version actuelle : `1.6.0`** — détail de chaque release dans [ROADMAP.md](ROADMAP.md).
+**Version actuelle : `1.6.1`** — détail de chaque release dans [ROADMAP.md](ROADMAP.md).
 
 | Statut | Version | Nom | Espace | Objectif |
 |---|---|---|---|---|
@@ -323,7 +323,7 @@ Historique détaillé dans [CHANGELOG.md](CHANGELOG.md).
 | ✅ Livrée | 1.3.0 | Modules : disponibilité et statistiques | Tous | Modules Uptime Kuma et Umami liés aux projets ; page « Statistiques » du portail ; tableau de bord du portail repensé |
 | ✅ Livrée | 1.4.0 | Maintenance et rapport mensuel | Tous | Journal des interventions, formules de maintenance, rapport mensuel par projet (disponibilité, audience, interventions, mises en ligne) relu puis envoyé |
 | ✅ Livrée | 1.5.0 | Import et RGPD | Admin | Import CSV clients, contacts, projets, temps ; export et suppression RGPD |
-| 📍 Actuelle | **1.6.0** | Sources du rapport | Admin | Un module à la fois : déploiements Coolify, mises à jour de dépendances (Git), sauvegardes, expiration du domaine |
+| 📍 Actuelle (`1.6.1`) | **1.6.0** | Sources du rapport | Admin | Un module à la fois : déploiements Coolify, mises à jour de dépendances (Git), sauvegardes, expiration du domaine |
 | ⏳ À venir | 1.7.0 | Qualité, documents et santé du site | Tous | Tests de bout en bout en CI sur les parcours clés ; documents de projet exigés (devis, cahier des charges, PV de recette, avenant) avec accusé horodaté ; santé du site sur le portail |
 | ⏳ À venir | 1.8.0 | Interface en anglais | Tous | Traduction du front et des e-mails (français et anglais), langue par compte et par défaut d'instance, textes de l'API traduisibles |
 | ⏳ À venir | 1.9.0 | Rapports internes | Admin | Temps par client et projet en CSV, activité de l'équipe |
