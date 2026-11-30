@@ -201,7 +201,8 @@ function Incidents({ data, many, onPage }: { data: PortalSiteHealth; many: boole
                 </span>
                 <span className="min-w-0 flex-1 text-[14px] text-[#1b1b1b]">
                   {many ? `Interruption de ${i.site}` : 'Interruption'}
-                  {i.message !== '' && <span className="break-words text-[#73757c]"> · {i.message}</span>}
+                  {/* Le libelle vient du serveur : la raison brute de Kuma reste a l'agence. */}
+                  <span className="text-[#73757c]"> · {i.reason}</span>
                 </span>
                 {/* « En cours » en texte sombre : le rouge des etats, en 13 px,
                     n'atteint pas le contraste AA ; la pastille porte la couleur. */}

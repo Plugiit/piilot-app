@@ -4,6 +4,7 @@ package usecase_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -170,7 +171,7 @@ func TestLeClientVoitLaSanteDeSonSite(t *testing.T) {
 		{monthStart.AddDate(0, 0, -5), monthStart.AddDate(0, 0, -5).Add(time.Hour)},
 	} {
 		if _, err := pool.Exec(ctx, `INSERT INTO uptime_incidents (monitor_id, started_at, ended_at, message, source, alerted_at)
-			VALUES ($1, $2, $3, 'timeout', 'webhook', now())`, vitrine, span[0], span[1]); err != nil {
+			VALUES ($1, $2, $3, 'timeout of 48000ms exceeded', 'webhook', now())`, vitrine, span[0], span[1]); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -186,8 +187,17 @@ func TestLeClientVoitLaSanteDeSonSite(t *testing.T) {
 		health.Month != monthStart.Format("2006-01-02") || health.ProjectName == "" {
 		t.Fatalf("incidents du mois : %+v", health)
 	}
-	if first := health.Incidents.Items[0]; !first.StartedAt.Equal(recent) || first.Site != "Vitrine" || first.Message != "timeout" {
+	if first := health.Incidents.Items[0]; !first.StartedAt.Equal(recent) || first.Site != "Vitrine" || first.Reason != "Le site ne répondait pas" {
 		t.Errorf("le plus recent d'abord : %+v", first)
+	}
+	// La reponse de l'API, telle que le portail la recoit : le libelle, jamais
+	// la raison brute de Kuma.
+	body, err := json.Marshal(health)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(body), "48000ms") || strings.Contains(string(body), `"message"`) {
+		t.Errorf("raison brute dans la reponse du portail : %s", body)
 	}
 	if cert := health.Sites[0].Certificate; cert == nil || cert.State != "expiring" || cert.DaysLeft == nil || *cert.DaysLeft != 9 {
 		t.Errorf("certificat a renouveler : %+v", cert)
