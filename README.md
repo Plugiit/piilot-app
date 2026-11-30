@@ -699,6 +699,7 @@ que de la laisser répondre 500 à la première requête.
 | `READ_TIMEOUT` / `WRITE_TIMEOUT` | `30s` | Timeouts HTTP |
 | `SHUTDOWN_TIMEOUT` | `15s` | Délai laissé aux requêtes en cours à l'arrêt |
 | `DRAIN_DELAY` | `5s` | À l'arrêt, temps pendant lequel l'instance se déclare en arrêt et sert encore, que la passerelle l'écarte sans faire échouer de requête |
+| `CLOUDFLARE_IPS` | *(vide)* | Plages d'adresses de Cloudflare, lues par la passerelle. Vide : celles que publie Cloudflare, intégrées à l'image. `off` : l'en-tête `CF-Connecting-IP` n'est jamais lu. Une liste séparée par des virgules remplace celle de l'image. Une valeur illisible empêche la passerelle de démarrer. Voir [Derrière Cloudflare](#derrière-cloudflare) |
 | `DELIVERABLE_REMINDER_AFTER` | `72h` | Un livrable sans réponse du client est relancé par e-mail, une fois, au-delà de ce délai (SMTP requis). `0` pour ne jamais relancer |
 | `GIT_WEBHOOK_SECRET` | *(vide)* | Secret des webhooks GitHub/GitLab. Vide : Piilot en tire un, visible dans *Paramètres > Dépôts Git*. Renseigné : c'est lui, et l'écran ne permet plus de le changer |
 | `AUDIT_RETENTION` | `8760h` | Durée de conservation du journal d'audit (un an) |
@@ -756,6 +757,25 @@ Chaque domaine doit pointer vers le serveur dans votre DNS — un enregistrement
 
 En multi-domaines, les référentiels (services, modèles de projet) relèvent de
 l'administration : seuls les administrateurs les modifient.
+
+### Derrière Cloudflare
+
+L'adresse IP de l'appelant sert à la limite de tentatives de connexion, au
+journal d'audit et aux accusés des documents de projet. Derrière Cloudflare
+(proxy activé), la connexion vient d'un serveur de Cloudflare : la passerelle
+reconnaît ses adresses, dont la liste publiée est intégrée à l'image, et lit
+alors celle du visiteur dans l'en-tête `CF-Connecting-IP`. Rien n'est à
+régler.
+
+L'en-tête n'est lu que pour une requête qui arrive d'une adresse de
+Cloudflare : écrit par quelqu'un d'autre, il est ignoré. Sans Cloudflare, rien
+ne change.
+
+`CLOUDFLARE_IPS` désactive la liste intégrée (`off`) ou la remplace : si
+Cloudflare publie de nouvelles plages ([cloudflare.com/ips](https://www.cloudflare.com/ips/))
+avant la version qui les intègre, ou avec Cloudflare Tunnel, où la connexion
+vient du conteneur `cloudflared` et non d'une adresse de Cloudflare : on donne
+alors l'adresse de ce conteneur.
 
 ### Fixées par l'image
 

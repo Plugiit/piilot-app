@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -34,10 +35,18 @@ func run(log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// Une liste illisible arrete la passerelle : l'ignorer ferait croire
+	// CF-Connecting-IP a d'autres adresses que celles que l'on a choisies.
+	cloudflare, err := gateway.CloudflareRanges(os.Getenv("CLOUDFLARE_IPS"))
+	if err != nil {
+		return fmt.Errorf("CLOUDFLARE_IPS : %w", err)
+	}
+
 	g := gateway.New(gateway.Config{
 		Upstream:      env("UPSTREAM", "server:8080"),
 		ProbeInterval: duration("PROBE_INTERVAL", time.Second),
 		Hold:          duration("HOLD_TIMEOUT", 15*time.Second),
+		Cloudflare:    cloudflare,
 	}, log)
 	go g.Run(ctx)
 
@@ -53,7 +62,8 @@ func run(log *slog.Logger) error {
 
 	errCh := make(chan error, 1)
 	go func() {
-		log.Info("passerelle demarree", "addr", srv.Addr, "upstream", env("UPSTREAM", "server:8080"), "version", version)
+		log.Info("passerelle demarree", "addr", srv.Addr, "upstream", env("UPSTREAM", "server:8080"),
+			"cloudflare_ranges", len(cloudflare), "version", version)
 		errCh <- srv.ListenAndServe()
 	}()
 

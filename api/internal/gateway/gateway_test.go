@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -39,6 +40,7 @@ func newFakeApp(t *testing.T, name string, started time.Time) *fakeApp {
 		w.Header().Set("X-Instance", a.name)
 		w.Header().Set("X-Seen-Host", r.Host)
 		w.Header().Set("X-Seen-For", r.Header.Get("X-Forwarded-For"))
+		w.Header().Set("X-Seen-CF", r.Header.Get("CF-Connecting-IP"))
 		_, _ = w.Write(body)
 	}))
 	t.Cleanup(a.srv.Close)
@@ -207,24 +209,123 @@ func TestLHoteEtLAppelantSontTransmis(t *testing.T) {
 	}
 }
 
+// Derriere Cloudflare, l'application recoit l'adresse du visiteur et non celle
+// de Cloudflare, et CF-Connecting-IP ne lui parvient pas.
+func TestDerriereCloudflareLAppelantEstLeVisiteur(t *testing.T) {
+	app := newFakeApp(t, "unique", time.Now())
+	tg := newTestGateway(t, time.Second)
+	tg.cfg.Cloudflare = mustCloudflare(t, "")
+	tg.set(app.addr())
+	tg.settle()
+
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	req.RemoteAddr = "172.18.0.3:5000" // Traefik
+	req.Header.Set("X-Forwarded-For", "162.158.1.2")
+	req.Header.Set("CF-Connecting-IP", "203.0.113.7")
+	rec := httptest.NewRecorder()
+	tg.ServeHTTP(rec, req)
+
+	res := rec.Result()
+	if got := res.Header.Get("X-Seen-For"); got != "203.0.113.7" {
+		t.Errorf("appelant : %q, attendu 203.0.113.7", got)
+	}
+	if got := res.Header.Get("X-Seen-CF"); got != "" {
+		t.Errorf("CF-Connecting-IP transmis a l'application : %q", got)
+	}
+}
+
 func TestClientIP(t *testing.T) {
+	cloudflare := mustCloudflare(t, "")
+	tunnel := mustCloudflare(t, "172.18.0.9") // le conteneur cloudflared
+
 	cases := []struct {
 		name, remote string
 		forwarded    []string
+		connecting   string // CF-Connecting-IP
+		ranges       []netip.Prefix
 		want         string
 	}{
-		{"appel direct", "203.0.113.7:5000", nil, "203.0.113.7"},
-		{"appel direct qui s'invente une adresse", "203.0.113.7:5000", []string{"1.1.1.1"}, "203.0.113.7"},
-		{"derriere Traefik", "172.18.0.3:5000", []string{"203.0.113.7"}, "203.0.113.7"},
-		{"derriere nginx qui ajoute", "127.0.0.1:5000", []string{"6.6.6.6, 203.0.113.7"}, "203.0.113.7"},
-		{"deux proxys", "10.0.0.2:5000", []string{"203.0.113.7, 10.0.0.9"}, "203.0.113.7"},
-		{"en-tete illisible", "10.0.0.2:5000", []string{"pas-une-ip"}, "10.0.0.2"},
+		{"appel direct", "203.0.113.7:5000", nil, "", cloudflare, "203.0.113.7"},
+		{"appel direct qui s'invente une adresse", "203.0.113.7:5000", []string{"1.1.1.1"}, "", cloudflare, "203.0.113.7"},
+		{"appel direct qui s'invente CF-Connecting-IP", "203.0.113.7:5000", nil, "1.1.1.1", cloudflare, "203.0.113.7"},
+		{"derriere Traefik", "172.18.0.3:5000", []string{"203.0.113.7"}, "", cloudflare, "203.0.113.7"},
+		{"derriere nginx qui ajoute", "127.0.0.1:5000", []string{"6.6.6.6, 203.0.113.7"}, "", cloudflare, "203.0.113.7"},
+		{"deux proxys", "10.0.0.2:5000", []string{"203.0.113.7, 10.0.0.9"}, "", cloudflare, "203.0.113.7"},
+		{"en-tete illisible", "10.0.0.2:5000", []string{"pas-une-ip"}, "", cloudflare, "10.0.0.2"},
+
+		{"Cloudflare puis Traefik", "172.18.0.3:5000", []string{"162.158.1.2"}, "203.0.113.7", cloudflare, "203.0.113.7"},
+		{"Cloudflare puis Traefik qui garde son X-Forwarded-For", "172.18.0.3:5000", []string{"203.0.113.7, 162.158.1.2"}, "203.0.113.7", cloudflare, "203.0.113.7"},
+		{"Cloudflare appelle la passerelle directement", "162.158.1.2:5000", nil, "203.0.113.7", cloudflare, "203.0.113.7"},
+		{"visiteur IPv6 derriere Cloudflare", "172.18.0.3:5000", []string{"162.158.1.2"}, "2001:db8::7", cloudflare, "2001:db8::7"},
+		{"Cloudflare en IPv6", "172.18.0.3:5000", []string{"2606:4700:10::ac43:1"}, "203.0.113.7", cloudflare, "203.0.113.7"},
+		{"Cloudflare en IPv4 ecrite en IPv6", "172.18.0.3:5000", []string{"::ffff:162.158.1.2"}, "203.0.113.7", cloudflare, "203.0.113.7"},
+		{"Cloudflare sans l'en-tete", "172.18.0.3:5000", []string{"162.158.1.2"}, "", cloudflare, "162.158.1.2"},
+		{"Cloudflare avec un en-tete illisible", "172.18.0.3:5000", []string{"162.158.1.2"}, "pas-une-ip", cloudflare, "162.158.1.2"},
+		{"Cloudflare desactive", "172.18.0.3:5000", []string{"162.158.1.2"}, "203.0.113.7", nil, "162.158.1.2"},
+		{"Cloudflare Tunnel declare", "172.18.0.3:5000", []string{"172.18.0.9"}, "203.0.113.7", tunnel, "203.0.113.7"},
+		{"Cloudflare Tunnel non declare", "172.18.0.3:5000", []string{"172.18.0.9"}, "203.0.113.7", cloudflare, "172.18.0.9"},
+
+		{"en-tete forge par une adresse hors Cloudflare", "172.18.0.3:5000", []string{"198.51.100.9"}, "203.0.113.7", cloudflare, "198.51.100.9"},
+		{"en-tete forge derriere une fausse adresse de Cloudflare", "172.18.0.3:5000", []string{"162.158.1.2, 198.51.100.9"}, "203.0.113.7", cloudflare, "198.51.100.9"},
+		{"en-tete forge en IPv6", "172.18.0.3:5000", []string{"2001:db8::9"}, "203.0.113.7", cloudflare, "2001:db8::9"},
 	}
 	for _, c := range cases {
-		if got := ClientIP(c.remote, c.forwarded); got != c.want {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.RemoteAddr = c.remote
+		for _, v := range c.forwarded {
+			req.Header.Add("X-Forwarded-For", v)
+		}
+		if c.connecting != "" {
+			req.Header.Set("CF-Connecting-IP", c.connecting)
+		}
+
+		if got := ClientIP(req, c.ranges); got != c.want {
 			t.Errorf("%s : %q, attendu %q", c.name, got, c.want)
 		}
 	}
+}
+
+func TestCloudflareRanges(t *testing.T) {
+	builtin := mustCloudflare(t, "")
+	for _, ip := range []string{"173.245.48.1", "104.16.0.1", "131.0.75.255", "2606:4700::1", "2a06:98c7::1"} {
+		if !inRanges(ip, builtin) {
+			t.Errorf("%s devrait etre une adresse de Cloudflare", ip)
+		}
+	}
+	for _, ip := range []string{"203.0.113.7", "172.18.0.3", "2001:db8::1"} {
+		if inRanges(ip, builtin) {
+			t.Errorf("%s ne devrait pas etre une adresse de Cloudflare", ip)
+		}
+	}
+
+	for _, off := range []string{"off", " OFF "} {
+		if ranges := mustCloudflare(t, off); len(ranges) != 0 {
+			t.Errorf("%q : %d plages, attendu aucune", off, len(ranges))
+		}
+	}
+
+	own := mustCloudflare(t, "198.51.100.0/24, 2001:db8::/32\n10.0.0.5")
+	if len(own) != 3 || !inRanges("198.51.100.20", own) || !inRanges("10.0.0.5", own) || inRanges("10.0.0.6", own) {
+		t.Errorf("liste remplacee : %v", own)
+	}
+	if inRanges("104.16.0.1", own) {
+		t.Error("une liste donnee remplace celle de Cloudflare, elle ne s'y ajoute pas")
+	}
+
+	for _, bad := range []string{"pas-une-plage", "198.51.100.0/33", "198.51.100.0/24,nope", " , "} {
+		if _, err := CloudflareRanges(bad); err == nil {
+			t.Errorf("%q devrait etre refuse", bad)
+		}
+	}
+}
+
+func mustCloudflare(t *testing.T, setting string) []netip.Prefix {
+	t.Helper()
+	ranges, err := CloudflareRanges(setting)
+	if err != nil {
+		t.Fatalf("CloudflareRanges(%q) : %v", setting, err)
+	}
+	return ranges
 }
 
 func TestLogPathCoupeLesIdentifiants(t *testing.T) {
