@@ -95,9 +95,21 @@ export async function postFile<T>(
   /** Champs de formulaire joints au fichier. Posés avant lui : le serveur les lit en premier. */
   extra: Record<string, string> = {},
 ): Promise<T> {
+  return postFiles<T>(path, { [field]: file }, extra)
+}
+
+/**
+ * Comme `postFile`, avec plusieurs fichiers : un document deja signe part
+ * avec son original et son exemplaire signe, dans une seule requete.
+ */
+export async function postFiles<T>(
+  path: string,
+  files: Record<string, File>,
+  extra: Record<string, string> = {},
+): Promise<T> {
   const form = new FormData()
   for (const [name, value] of Object.entries(extra)) form.append(name, value)
-  form.append(field, file)
+  for (const [name, file] of Object.entries(files)) form.append(name, file)
 
   const response = await fetchWithRefresh(
     new Request(apiUrl(path), {

@@ -108,8 +108,21 @@ function sentence(item: AppNotification): ReactNode {
     case 'deliverable_feedback':
       return `${who} a renvoyé des retours sur « ${title} »`
     case 'document_accepted':
-      return `${who} a accepté « ${title} »`
+      // 1.7.2 : depose par un admin, l'exemplaire signe n'est pas un geste du
+      // client sur le portail ; la notification ne doit pas le faire croire.
+      return item.payload.signed_copy === true
+        ? `« ${title} » est accepté : ${who} a déposé l’exemplaire signé hors plateforme`
+        : `${who} a accepté « ${title} »`
     case 'acceptance_decided':
+      if (item.payload.signed_copy === true) {
+        return `Le PV « ${title} » est ${
+          item.payload.outcome === 'sans_reserves'
+            ? 'accepté sans réserves'
+            : item.payload.outcome === 'avec_reserves'
+              ? 'accepté avec réserves'
+              : 'refusé'
+        } : ${who} a déposé l’exemplaire signé hors plateforme`
+      }
       return `${who} a ${
         item.payload.outcome === 'sans_reserves'
           ? 'accepté sans réserves'
@@ -118,7 +131,9 @@ function sentence(item: AppNotification): ReactNode {
             : 'refusé'
       } le PV « ${title} »`
     case 'amendment_decided':
-      return `${who} a ${item.payload.decision === 'accepte' ? 'accepté' : 'refusé'} l’avenant « ${title} »`
+      return item.payload.signed_copy === true
+        ? `L’avenant « ${title} » est accepté : ${who} a déposé l’exemplaire signé hors plateforme`
+        : `${who} a ${item.payload.decision === 'accepte' ? 'accepté' : 'refusé'} l’avenant « ${title} »`
     case 'acceptance_tacit':
       return `Le PV « ${title} » est réputé accepté, faute de réponse après relances`
     case 'acceptance_closed':

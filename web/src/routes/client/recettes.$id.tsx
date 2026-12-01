@@ -12,6 +12,7 @@ import { ACCEPTANCE_OUTCOME, LIFTED_LABEL, PORTAL_ACCEPTANCE_STATUS, termsSenten
 import { fileSize } from '@/features/portal/format'
 import { parseApiDate } from '@/features/projects/format'
 import { StatusPill } from '@/features/projects/ui'
+import { PortalSignedCopyCard } from '@/features/signed-copies/portal-signed-copy'
 import { HttpError } from '@/lib/api'
 import type { PortalAcceptanceReport } from '@/types/api'
 
@@ -122,6 +123,8 @@ function ClientAcceptancePage() {
         <Outcome report={report} warranty={warranty} />
       )}
 
+      {report.signed_copy !== null && <PortalSignedCopyCard copy={report.signed_copy} />}
+
       {report.reservations.length > 0 && (
         <section aria-labelledby="reservations-title" className="flex flex-col gap-2">
           <h2 id="reservations-title" className="text-[15px] font-medium">
@@ -157,6 +160,8 @@ function Outcome({ report, warranty }: { report: PortalAcceptanceReport; warrant
     )
   } else if (report.outcome === 'tacite' && report.decided_at !== null) {
     lines.push(`Réputé accepté sans réserves le ${WHEN.format(new Date(report.decided_at))}, faute de réponse après relances.`)
+  } else if (report.outcome !== null && report.signed_copy !== null) {
+    lines.push(`${ACCEPTANCE_OUTCOME[report.outcome]}, d’après l’exemplaire signé que vous avez renvoyé.`)
   }
   if (report.status === 'reserves') lines.push('Le procès-verbal sera clos quand toutes vos réserves seront levées.')
   if (report.status === 'clos' && report.outcome === 'avec_reserves') lines.push('Toutes vos réserves sont levées : le procès-verbal est clos.')

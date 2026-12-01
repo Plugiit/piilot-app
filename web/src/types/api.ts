@@ -395,3 +395,9 @@ export type UpdateAmendment = components['schemas']['UpdateAmendment']
 export type PortalAmendment = components['schemas']['PortalAmendment']
 export type PortalAmendmentSummary = components['schemas']['PortalAmendmentSummary']
 export type AmendmentDecisionRequest = components['schemas']['AmendmentDecisionRequest']
+
+/** Exemplaires signes hors plateforme (1.7.2) : deposes par l'admin a cote de l'original. */
+export type SignedCopy = components['schemas']['SignedCopy']
+export type PortalSignedCopy = components['schemas']['PortalSignedCopy']
+export type SignedCopyChannel = components['schemas']['SignedCopyChannel']
+export type SignedCopyTarget = components['schemas']['SignedCopyTarget']

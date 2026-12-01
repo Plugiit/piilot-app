@@ -29,6 +29,10 @@ import {
 import { parseApiDate } from '@/features/projects/format'
 import { StatusPill } from '@/features/projects/ui'
 import { formatDateTime } from '@/features/tickets/format'
+import { useSignAmendment } from '@/features/signed-copies/api'
+import { dayOf } from '@/features/signed-copies/format'
+import { SignedCopyDialog } from '@/features/signed-copies/signed-copy-dialog'
+import { SignedCopyList } from '@/features/signed-copies/signed-copy-list'
 import { HttpError } from '@/lib/api'
 import { can, sessionQuery } from '@/lib/auth'
 import type { AmendmentDetail, UpdateAmendment } from '@/types/api'
@@ -72,6 +76,7 @@ function AmendmentPage() {
 
   const status = AMENDMENT_STATUS[amendment.status]
   const canWrite = can(session, 'documents.write')
+  const canManage = can(session, 'documents.manage')
 
   return (
     <div className="mx-auto flex w-full max-w-[880px] flex-col gap-4 p-4">
@@ -113,12 +118,17 @@ function AmendmentPage() {
 
       {amendment.status === 'brouillon' ? (
         canWrite ? (
-          <DraftEditor key={amendment.id} amendment={amendment} projectId={id} />
+          <DraftEditor key={amendment.id} amendment={amendment} projectId={id} canManage={canManage} />
         ) : (
           <p className="text-muted-foreground rounded-[12px] border p-4 text-[14px]">Cet avenant est en cours de rédaction.</p>
         )
       ) : (
-        <IssuedAmendment amendment={amendment} canWrite={canWrite} canApply={can(session, 'projects.write')} />
+        <IssuedAmendment
+          amendment={amendment}
+          canWrite={canWrite}
+          canApply={can(session, 'projects.write')}
+          canManage={canManage}
+        />
       )}
     </div>
   )
@@ -163,7 +173,15 @@ function bodyOf(values: DraftValues, budgetHidden: boolean): { body: UpdateAmend
   return { body, errors }
 }
 
-function DraftEditor({ amendment, projectId }: { amendment: AmendmentDetail; projectId: string }) {
+function DraftEditor({
+  amendment,
+  projectId,
+  canManage,
+}: {
+  amendment: AmendmentDetail
+  projectId: string
+  canManage: boolean
+}) {
   const update = useUpdateAmendment(amendment.id)
   const issue = useIssueAmendment(amendment.id)
   const remove = useDeleteAmendment(amendment.id)
@@ -357,8 +375,104 @@ function DraftEditor({ amendment, projectId }: { amendment: AmendmentDetail; pro
             </Button>
           </>
         )}
+        {canManage && !amendment.is_internal && !amendment.budget_hidden && !confirming && (
+          <div className="flex flex-col items-start gap-2 border-t pt-3">
+            <p className="text-muted-foreground text-[13px]">
+              Le client a déjà signé cet avenant hors de Piilot ? Émettez-le avec son exemplaire signé : il vaut acceptation, et
+              rien ne part par e-mail{amendment.portal_recipients === 0 && ', même sans compte du portail'}.
+            </p>
+            <SignedAmendmentDialog
+              amendment={amendment}
+              disabled={busy || dirty || amendment.amount_cents === null || amendment.scope.trim() === ''}
+            />
+          </div>
+        )}
       </section>
     </form>
+  )
+}
+
+/**
+ * L'exemplaire signe hors plateforme d'un avenant : il vaut acceptation. Le
+ * montant y figure, comme dans l'original : sans budgets.read, l'ecran le
+ * mentionne sans l'ouvrir.
+ */
+function SignedSection({ amendment, canManage }: { amendment: AmendmentDetail; canManage: boolean }) {
+  const copies = amendment.signed_copies
+  const decisive = copies.some((c) => c.decision !== null)
+  const inForce = copies.some((c) => c.replaced_at === null)
+  const actionable =
+    canManage && !amendment.budget_hidden && !inForce && (amendment.status === 'en_attente' || amendment.status === 'accepte')
+  if (copies.length === 0 && !actionable) return null
+
+  return (
+    <section aria-labelledby="signed-title" className="flex flex-col gap-2 rounded-[12px] border p-4 text-[14px]">
+      <h2 id="signed-title" className="text-[15px] font-medium">
+        {decisive ? 'Accepté d’après l’exemplaire signé hors plateforme' : 'Exemplaire signé'}
+      </h2>
+      {copies.length === 0 && (
+        <p className="text-muted-foreground">
+          {amendment.status === 'en_attente'
+            ? 'Le client a renvoyé cet avenant signé par e-mail ou par courrier ? Déposez l’exemplaire : il vaut son acceptation.'
+            : 'Le client a aussi renvoyé cet avenant signé ? Joignez l’exemplaire, sans changer la réponse enregistrée.'}
+        </p>
+      )}
+      <SignedCopyList copies={copies} restricted={amendment.budget_hidden} canManage={canManage} />
+      {actionable && (
+        <div className="self-start">
+          <SignedAmendmentDialog amendment={amendment} />
+        </div>
+      )}
+    </section>
+  )
+}
+
+function SignedAmendmentDialog({ amendment, disabled = false }: { amendment: AmendmentDetail; disabled?: boolean }) {
+  const sign = useSignAmendment(amendment.id)
+  const texts =
+    amendment.status === 'brouillon'
+      ? {
+          trigger: 'Émettre avec l’exemplaire signé',
+          title: 'Émettre l’avenant avec l’exemplaire signé',
+          description: (
+            <p>
+              L’avenant est émis à {formatAmount(amendment.amount_cents)} et accepté, à la date de signature. Aucun e-mail ne part au
+              client ; le report sur le projet reste à faire ensuite.
+            </p>
+          ),
+          submit: 'Émettre et déposer',
+          success: 'Avenant émis et accepté',
+        }
+      : amendment.status === 'accepte'
+        ? {
+            trigger: 'Ajouter l’exemplaire signé',
+            title: 'Ajouter l’exemplaire signé',
+            description: <p>Le client a déjà accepté cet avenant. L’exemplaire signé complète sa réponse, sans la changer.</p>,
+            submit: 'Déposer l’exemplaire',
+            success: 'Exemplaire signé ajouté',
+          }
+        : {
+            trigger: 'Déposer l’exemplaire signé',
+            title: 'Déposer l’exemplaire signé',
+            description: (
+              <p>Le client a renvoyé cet avenant signé hors de Piilot. Le dépôt vaut son acceptation, à la date de signature.</p>
+            ),
+            submit: 'Déposer et accepter',
+            success: 'Exemplaire déposé : l’avenant est accepté',
+          }
+
+  return (
+    <SignedCopyDialog
+      trigger={texts.trigger}
+      title={texts.title}
+      description={texts.description}
+      submitLabel={texts.submit}
+      success={texts.success}
+      variant={amendment.status === 'brouillon' ? 'outline' : 'default'}
+      disabled={disabled}
+      minDate={amendment.issued_at !== null ? dayOf(amendment.issued_at) : undefined}
+      onSubmit={(values) => sign.mutateAsync(values)}
+    />
   )
 }
 
@@ -403,10 +517,12 @@ function IssuedAmendment({
   amendment,
   canWrite,
   canApply,
+  canManage,
 }: {
   amendment: AmendmentDetail
   canWrite: boolean
   canApply: boolean
+  canManage: boolean
 }) {
   const withdraw = useWithdrawAmendment(amendment.id)
   const apply = useApplyAmendment(amendment.id)
@@ -449,6 +565,8 @@ function IssuedAmendment({
           </p>
         </section>
       )}
+
+      <SignedSection amendment={amendment} canManage={canManage} />
 
       {amendment.status === 'en_attente' && canWrite && (
         <section aria-label="Retrait" className="flex flex-col gap-2 rounded-[12px] border p-4 text-[14px]">
