@@ -17,7 +17,7 @@ export const SCOPE_TEXT: Record<Scope, { label: string; detail: string }> = {
   'piilot:settings': {
     label: 'Régler',
     detail:
-      'Référentiels : modèles de projet, services, réponses types, formules de maintenance, applications de la barre latérale, réglages de la recette et des rapports, destinataires des rapports.',
+      'Référentiels (modèles de projet, services, réponses types, formules, barre latérale, recette, rapports), modules et intégrations (e-mail entrant, Git, Uptime Kuma, Coolify, Umami : secrets écrits, jamais relus), comptes et rôles, RGPD et imports. Chaque geste sensible attend votre accord. Jamais votre propre compte ni votre rôle.',
   },
 }
 

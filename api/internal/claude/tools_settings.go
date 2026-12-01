@@ -13,11 +13,11 @@ import (
 // portee ne gagne aucun reglage que son role lui refuse.
 
 var (
-	idTemplate   = pathID{"template_id", "du modèle de projet"}
-	idService    = pathID{"service_id", "du service"}
-	idReply      = pathID{"reply_template_id", "de la réponse type"}
-	idPlan       = pathID{"plan_id", "de la formule de maintenance"}
-	idSidebarApp = pathID{"app_id", "de l'application de la barre latérale"}
+	idTemplate   = pathID{name: "template_id", of: "du modèle de projet"}
+	idService    = pathID{name: "service_id", of: "du service"}
+	idReply      = pathID{name: "reply_template_id", of: "de la réponse type"}
+	idPlan       = pathID{name: "plan_id", of: "de la formule de maintenance"}
+	idSidebarApp = pathID{name: "app_id", of: "de l'application de la barre latérale"}
 )
 
 var (

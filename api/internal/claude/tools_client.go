@@ -13,10 +13,10 @@ import (
 // irreversible.
 
 var (
-	idReportMonthly = pathID{"report_id", "du rapport mensuel"}
-	idFile          = pathID{"file_id", "du fichier"}
-	idVersion       = pathID{"version_id", "de la version de document"}
-	idInteraction   = pathID{"interaction_id", "de l'interaction"}
+	idReportMonthly = pathID{name: "report_id", of: "du rapport mensuel"}
+	idFile          = pathID{name: "file_id", of: "du fichier"}
+	idVersion       = pathID{name: "version_id", of: "de la version de document"}
+	idInteraction   = pathID{name: "interaction_id", of: "de l'interaction"}
 )
 
 var (

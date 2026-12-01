@@ -231,17 +231,23 @@ func TestUnePaniqueDansUnOutilNeTombePasLeProcessus(t *testing.T) {
 }
 
 func TestMotifDeRoute(t *testing.T) {
-	id := uuid.New()
+	id := uuid.NewString()
 	r := route{http.MethodGet, "/api/v1/admin/tasks/{id}/comments"}
-	got, err := r.build([]uuid.UUID{id})
-	if err != nil || got != "/api/v1/admin/tasks/"+id.String()+"/comments" {
+	got, err := r.build([]string{id})
+	if err != nil || got != "/api/v1/admin/tasks/"+id+"/comments" {
 		t.Fatalf("build = %q, %v", got, err)
 	}
 	if _, err := r.build(nil); err == nil {
 		t.Fatal("un identifiant manquant doit etre refuse")
 	}
-	if _, err := r.build([]uuid.UUID{id, id}); err == nil {
+	if _, err := r.build([]string{id, id}); err == nil {
 		t.Fatal("un identifiant de trop doit etre refuse")
+	}
+	// Le chemin revalide chaque segment, d'ou qu'il vienne.
+	for _, bad := range []string{"..", "a/b", "a%2Fb", "", "x?y=1", "é"} {
+		if _, err := r.build([]string{bad}); err == nil {
+			t.Fatalf("segment %q accepte", bad)
+		}
 	}
 }
 

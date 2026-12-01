@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/plugiit/piilot-app/api/internal/usecase"
@@ -346,7 +345,14 @@ func registerReadTools(s *Server) {
 // commentaires peuvent venir d'un client, d'un e-mail ou d'un webhook. Seuls
 // les outils qui ne rendent que des informations de l'agence y echappent.
 func addRead[In any](s *Server, name, title, description string, routes []route, h func(context.Context, *session, In) (any, error)) {
-	s.scopes[name] = usecase.ScopeRead
+	addScopedRead(s, usecase.ScopeRead, name, title, description, routes, h)
+}
+
+// addScopedRead declare une lecture qui demande plus que la portee de
+// lecture : l'annuaire des comptes ou les e-mails a trier ne se lisent pas
+// avec la seule case « Lire ».
+func addScopedRead[In any](s *Server, scope, name, title, description string, routes []route, h func(context.Context, *session, In) (any, error)) {
+	s.scopes[name] = scope
 	s.open(routes...)
 	marked := func(ctx context.Context, sess *session, in In) (any, error) {
 		out, err := h(ctx, sess, in)
@@ -418,7 +424,7 @@ func (s *Server) callWithID(ctx context.Context, sess *session, r route, field, 
 	if err != nil {
 		return nil, err
 	}
-	return s.call(ctx, sess, request{route: r, ids: []uuid.UUID{id}, query: q})
+	return s.call(ctx, sess, request{route: r, ids: []string{id.String()}, query: q})
 }
 
 // values construit une chaine de requete a partir de paires cle, valeur ; les
