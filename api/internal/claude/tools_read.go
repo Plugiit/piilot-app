@@ -363,7 +363,11 @@ func addRead[In any](s *Server, name, title, description string, routes []route,
 
 // trustedTools : les outils qui ne rendent que des donnees de l'agence, sans
 // texte ecrit au-dehors.
-var trustedTools = map[string]bool{"whoami": true, "list_people": true, "get_timer": true}
+var trustedTools = map[string]bool{
+	"whoami": true, "list_people": true, "get_timer": true,
+	"get_project_template": true, "list_reply_templates": true, "list_maintenance_plans": true,
+	"list_sidebar_apps": true, "get_acceptance_settings": true, "get_report_settings": true,
+}
 
 // wrap relie un gestionnaire d'outil a la session et le journalise : nom,
 // connexion, duree, issue. Jamais les arguments.

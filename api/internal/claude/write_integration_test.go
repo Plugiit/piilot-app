@@ -85,13 +85,15 @@ func newEnv(t *testing.T) *env {
 	// rend son 403, pas un 500.
 	app := fiber.New(fiber.Config{ErrorHandler: middleware.ErrorHandler(log)})
 	handler.Register(app, handler.Deps{
-		Guard:     middleware.NewGuard(signer, auth),
-		Audit:     handler.NewAudit(usecase.NewAuditService(pool, time.Hour), log),
-		Projects:  handler.NewProjects(usecase.NewProjectService(pool, files, maxFile)),
-		Tasks:     handler.NewTasks(usecase.NewTaskService(pool, files, maxFile, nil)),
-		Clients:   handler.NewClients(usecase.NewClientService(pool)),
-		Documents: handler.NewDocuments(usecase.NewDocumentService(pool, files, maxFile, nil, time.Hour)),
-		Claude:    server,
+		Guard:       middleware.NewGuard(signer, auth),
+		Audit:       handler.NewAudit(usecase.NewAuditService(pool, time.Hour), log),
+		Projects:    handler.NewProjects(usecase.NewProjectService(pool, files, maxFile)),
+		Tasks:       handler.NewTasks(usecase.NewTaskService(pool, files, maxFile, nil)),
+		Clients:     handler.NewClients(usecase.NewClientService(pool)),
+		Documents:   handler.NewDocuments(usecase.NewDocumentService(pool, files, maxFile, nil, time.Hour)),
+		Services:    handler.NewServices(usecase.NewServiceService(pool)),
+		SidebarApps: handler.NewSidebarApps(usecase.NewSidebarAppService(pool, files)),
+		Claude:      server,
 	})
 	server.SetRouter(app.Handler())
 
@@ -314,5 +316,43 @@ func TestClaudeEcritAuNomDuCompteEtLeJournalLeDit(t *testing.T) {
 	_ = e.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE actor_id = $1 AND action <> 'claude.connected'`, teamID).Scan(&teamWrites)
 	if teamWrites != 0 {
 		t.Fatalf("un refus ne s'ecrit pas comme une modification : %d lignes", teamWrites)
+	}
+}
+
+// Les reglages demandent leur propre portee, que l'ecriture ne donne pas ; et
+// la portee ne donne rien que le role refuse.
+func TestLesReglagesExigentLeurPorteeEtLeRole(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	memberID := e.user(t, "team")
+	name := "Service Claude " + uuid.NewString()[:8]
+	t.Cleanup(func() { _, _ = e.pool.Exec(context.Background(), `DELETE FROM services WHERE name = $1`, name) })
+
+	writer := e.connect(t, memberID, usecase.ScopeRead, usecase.ScopeWrite)
+	if _, failure := call(t, writer, "create_service", map[string]any{"name": name}); failure == "" {
+		t.Fatal("l'ecriture ne doit pas ouvrir les reglages")
+	}
+
+	settings := e.connect(t, memberID, usecase.ScopeRead, usecase.ScopeSettings)
+	service, failure := call(t, settings, "create_service", map[string]any{"name": name, "color": "#3366ff"})
+	if failure != "" {
+		t.Fatalf("creation du service : %s", failure)
+	}
+	if _, failure := call(t, settings, "delete_service", map[string]any{"service_id": service["id"]}); failure != "" {
+		t.Fatalf("suppression du service : %s", failure)
+	}
+	var created, deleted int
+	_ = e.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE actor_id = $1 AND action = 'claude.tool_write' AND target_id = 'create_service'`, memberID).Scan(&created)
+	_ = e.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE actor_id = $1 AND action = 'service.deleted' AND details->>'claude_tool' = 'delete_service' AND target_id = $2`, memberID, service["id"]).Scan(&deleted)
+	if created != 1 || deleted != 1 {
+		t.Fatalf("journal : creation %d, suppression %d", created, deleted)
+	}
+
+	// L'equipe n'a pas users.write : la barre laterale lui reste fermee,
+	// portee des reglages ou non.
+	teamID := e.user(t, "team")
+	team := e.connect(t, teamID, usecase.ScopeRead, usecase.ScopeSettings)
+	if _, failure := call(t, team, "create_sidebar_app", map[string]any{"name": "Outil", "url": "https://outil.example.test"}); !strings.Contains(failure, "FORBIDDEN") {
+		t.Fatalf("refus de permission attendu, lu %q", failure)
 	}
 }

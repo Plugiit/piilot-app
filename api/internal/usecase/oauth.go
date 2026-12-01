@@ -50,8 +50,8 @@ const (
 // OfferedScopes : les portees que Piilot propose. Une portee n'y entre
 // qu'avec ses outils, et une autorisation donnee avant ne l'obtient que par
 // un nouveau consentement, jamais en silence : le renouvellement ne depasse
-// pas ce qui a ete accorde. Les reglages y entreront avec leurs outils.
-var OfferedScopes = []string{ScopeRead, ScopeWrite}
+// pas ce qui a ete accorde.
+var OfferedScopes = []string{ScopeRead, ScopeWrite, ScopeSettings}
 
 // grantableScopes : les portees qui s'accordent en plus de la lecture, dans
 // l'ordre ou l'ecran les montre.

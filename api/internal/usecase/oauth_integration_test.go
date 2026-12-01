@@ -300,9 +300,9 @@ func TestEcritureDecocheeLectureSeule(t *testing.T) {
 	}
 }
 
-// Une portee qui n'est pas encore proposee n'est pas accordee, meme demandee
-// et cochee : les reglages attendent leurs outils.
-func TestUnePorteeNonProposeeNEstPasAccordee(t *testing.T) {
+// Les reglages s'accordent sans l'ecriture, et l'inverse : deux cases. Une
+// connexion qui n'avait que l'ecriture ne les obtient pas au renouvellement.
+func TestReglagesAccordesSansEcriture(t *testing.T) {
 	svc, _, pool := newOAuth(t)
 	userID, _ := createUser(t, pool, "admin")
 	p := newPKCE(t)
@@ -311,12 +311,24 @@ func TestUnePorteeNonProposeeNEstPasAccordee(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if tokens.Scope != "piilot:read" {
+	if tokens.Scope != "piilot:read piilot:settings" {
 		t.Fatalf("portee : %q", tokens.Scope)
 	}
 	caller, ok := authenticated(t, svc, tokens.AccessToken)
-	if !ok || caller.Has(usecase.ScopeWrite) || caller.Has(usecase.ScopeSettings) {
-		t.Fatalf("lecture seule attendue : %+v", caller)
+	if !ok || caller.Has(usecase.ScopeWrite) || !caller.Has(usecase.ScopeSettings) {
+		t.Fatalf("reglages seuls attendus : %+v", caller)
+	}
+
+	p = newPKCE(t)
+	writer, err := exchange(svc, claudeAI, claudeAIReturn, approve(t, svc, userID, claudeAI, claudeAIReturn, p, "piilot:read", "piilot:write"), p.verifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wider, err := svc.Token(context.Background(), usecase.TokenParams{
+		GrantType: "refresh_token", ClientID: claudeAI, RefreshToken: writer.RefreshToken, Scope: "piilot:read piilot:write piilot:settings",
+	})
+	if err != nil || wider.Scope != "piilot:read piilot:write" {
+		t.Fatalf("les reglages ne s'obtiennent que par un nouveau consentement : %+v %v", wider, err)
 	}
 }
 

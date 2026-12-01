@@ -1244,8 +1244,9 @@ compte consent sur l'écran de Piilot, et coupe l'accès depuis la même carte. 
 permission `claude.connect` (admin et team) ouvre ou ferme le connecteur par
 rôle.
 
-Seul Claude peut se connecter. Il lit, et modifie la gestion de projet et le
-CRM si le compte coche « Modifier » sur l'écran de consentement. Chaque outil
+Seul Claude peut se connecter. Il lit ; il modifie la gestion de projet et le
+CRM si le compte coche « Modifier » sur l'écran de consentement, et les
+réglages s'il coche « Régler », jamais coché par défaut. Chaque outil
 rappelle la route de l'interface : mêmes permissions, même validation, et
 chaque écriture de Claude s'inscrit au journal d'audit. Détails, portées,
 jetons et sécurité : [docs/connecteur-claude.md](docs/connecteur-claude.md).

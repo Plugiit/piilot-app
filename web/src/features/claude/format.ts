@@ -17,14 +17,14 @@ export const SCOPE_TEXT: Record<Scope, { label: string; detail: string }> = {
   'piilot:settings': {
     label: 'Régler',
     detail:
-      'Référentiels, modules et intégrations (secrets compris, jamais relus), comptes et rôles, RGPD et imports. Claude ne touche jamais à votre propre compte ni à votre rôle.',
+      'Référentiels : modèles de projet, services, réponses types, formules de maintenance, applications de la barre latérale, réglages de la recette et des rapports, destinataires des rapports.',
   },
 }
 
 /** Ce que Claude ne fait jamais, quelles que soient les portees. */
 export const NEVER = [
   'Écrire au client sans votre accord explicite, envoi par envoi',
-  'Supprimer quoi que ce soit',
+  'Supprimer un projet, une tâche, un client ou un document',
   'Lancer une mise à jour de site ou de Piilot',
   'Lire un secret, ni modifier votre propre compte, votre rôle ou ses permissions',
 ]
