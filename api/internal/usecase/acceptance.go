@@ -240,6 +240,8 @@ type AcceptanceReportDetail struct {
 	Reservations     []AcceptanceReservation `json:"reservations"`
 	ReplacesID       *uuid.UUID              `json:"replaces_id"`
 	CreatedAt        time.Time               `json:"created_at"`
+	// Exemplaires signes hors plateforme, remplaces compris.
+	SignedCopies []SignedCopy `json:"signed_copies"`
 }
 
 // AcceptanceService sert les PV de recette, cote agence, cote portail et
@@ -693,6 +695,12 @@ func (s *AcceptanceService) Get(ctx context.Context, id uuid.UUID, access Docume
 		out.Reservations = append(out.Reservations, reservationOf(rv, func(status string) string { return status }))
 	}
 
+	copies, err := listSignedCopies(ctx, s.q, db.ListSignedCopiesParams{ReportID: &id})
+	if err != nil {
+		return AcceptanceReportDetail{}, err
+	}
+	out.SignedCopies = signedCopiesFor(copies, func(db.ListSignedCopiesRow) bool { return true })
+
 	return out, nil
 }
 
@@ -788,43 +796,65 @@ func (s *AcceptanceService) Issue(ctx context.Context, id, actor uuid.UUID, acce
 		return AcceptanceReportDetail{}, fmt.Errorf("ouverture de la transaction : %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	q := s.q.WithTx(tx)
 
+	if _, err := s.issueIn(ctx, s.q.WithTx(tx), id, actor, true); err != nil {
+		return AcceptanceReportDetail{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		if isUniqueViolation(err) {
+			return AcceptanceReportDetail{}, ErrAcceptancePending
+		}
+		return AcceptanceReportDetail{}, fmt.Errorf("validation de la transaction : %w", err)
+	}
+
+	return s.Get(ctx, id, access)
+}
+
+// issueIn emet un brouillon dans la transaction de l'appelant et rend le PV
+// emis. announce : le client est prevenu par e-mail, ce qui exige un compte
+// du portail, et l'envoi ouvre le compte des relances. Faux pour un PV dont
+// l'exemplaire signe arrive avec l'emission : rien ne part, rien n'est
+// inscrit, et la recette tacite n'a pas lieu d'etre.
+func (s *AcceptanceService) issueIn(ctx context.Context, q *db.Queries, id, actor uuid.UUID, announce bool) (db.AcceptanceReport, error) {
 	report, err := q.LockAcceptanceReport(ctx, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return AcceptanceReportDetail{}, domain.ErrNotFound
+			return db.AcceptanceReport{}, domain.ErrNotFound
 		}
-		return AcceptanceReportDetail{}, fmt.Errorf("verrou du PV : %w", err)
+		return db.AcceptanceReport{}, fmt.Errorf("verrou du PV : %w", err)
 	}
 	if report.IssuedAt != nil {
-		return AcceptanceReportDetail{}, ErrAcceptanceIssued
+		return db.AcceptanceReport{}, ErrAcceptanceIssued
 	}
 
 	about, err := q.GetAcceptanceReport(ctx, id)
 	if err != nil {
-		return AcceptanceReportDetail{}, fmt.Errorf("lecture du PV : %w", err)
+		return db.AcceptanceReport{}, fmt.Errorf("lecture du PV : %w", err)
 	}
 
 	items, err := q.ListAcceptanceReportItems(ctx, id)
 	if err != nil {
-		return AcceptanceReportDetail{}, fmt.Errorf("livrables du PV : %w", err)
+		return db.AcceptanceReport{}, fmt.Errorf("livrables du PV : %w", err)
 	}
 	if len(items) == 0 {
-		return AcceptanceReportDetail{}, domain.ErrValidation.WithDetails(map[string]any{"items": "Retenez au moins un livrable"})
+		return db.AcceptanceReport{}, domain.ErrValidation.WithDetails(map[string]any{"items": "Retenez au moins un livrable"})
 	}
 
-	recipients, err := q.ListPortalRecipientsOfProject(ctx, report.ProjectID)
-	if err != nil {
-		return AcceptanceReportDetail{}, fmt.Errorf("comptes du portail : %w", err)
-	}
-	if len(recipients) == 0 {
-		return AcceptanceReportDetail{}, ErrNoPortalRecipient
+	var recipients []db.ListPortalRecipientsOfProjectRow
+	if announce {
+		recipients, err = q.ListPortalRecipientsOfProject(ctx, report.ProjectID)
+		if err != nil {
+			return db.AcceptanceReport{}, fmt.Errorf("comptes du portail : %w", err)
+		}
+		if len(recipients) == 0 {
+			return db.AcceptanceReport{}, ErrNoPortalRecipient
+		}
 	}
 
 	numero, err := q.NextAcceptanceReportNumero(ctx, report.ProjectID)
 	if err != nil {
-		return AcceptanceReportDetail{}, fmt.Errorf("numero du PV : %w", err)
+		return db.AcceptanceReport{}, fmt.Errorf("numero du PV : %w", err)
 	}
 
 	// A la microseconde, comme la base : la date du contenu et celle de la
@@ -846,7 +876,7 @@ func (s *AcceptanceService) Issue(ctx context.Context, id, actor uuid.UUID, acce
 	}
 	for _, it := range items {
 		if it.CurrentVersionID == nil || *it.CurrentVersionID != it.DeliverableVersionID {
-			return AcceptanceReportDetail{}, ErrDeliverableChanged
+			return db.AcceptanceReport{}, ErrDeliverableChanged
 		}
 		d := contentDeliverable{
 			ID: it.DeliverableID, Title: it.Title, Version: it.Numero, VersionID: it.DeliverableVersionID,
@@ -858,11 +888,11 @@ func (s *AcceptanceService) Issue(ctx context.Context, id, actor uuid.UUID, acce
 			// calcule ici, sur le fichier tel qu'il est sur le disque.
 			sum, err := s.hashFile(*it.AttachmentStorageKey)
 			if err != nil {
-				return AcceptanceReportDetail{}, err
+				return db.AcceptanceReport{}, err
 			}
 			d.File = &contentFile{Filename: textOf(it.AttachmentFilename), SizeBytes: sizeOf(it.AttachmentSizeBytes), Sha256: sum}
 		case it.Url == "":
-			return AcceptanceReportDetail{}, domain.ErrConflict.WithMessage(
+			return db.AcceptanceReport{}, domain.ErrConflict.WithMessage(
 				fmt.Sprintf("Le fichier du livrable « %s » est introuvable : déposez une nouvelle version", it.Title))
 		}
 		content.Deliverables = append(content.Deliverables, d)
@@ -870,7 +900,7 @@ func (s *AcceptanceService) Issue(ctx context.Context, id, actor uuid.UUID, acce
 
 	raw, err := content.encode()
 	if err != nil {
-		return AcceptanceReportDetail{}, err
+		return db.AcceptanceReport{}, err
 	}
 	sum := sha256.Sum256(raw)
 
@@ -879,43 +909,40 @@ func (s *AcceptanceService) Issue(ctx context.Context, id, actor uuid.UUID, acce
 	})
 	if err != nil {
 		if isUniqueViolation(err) {
-			return AcceptanceReportDetail{}, ErrAcceptancePending
+			return db.AcceptanceReport{}, ErrAcceptancePending
 		}
-		return AcceptanceReportDetail{}, fmt.Errorf("emission du PV : %w", err)
+		return db.AcceptanceReport{}, fmt.Errorf("emission du PV : %w", err)
 	}
 	if n == 0 {
-		return AcceptanceReportDetail{}, ErrAcceptanceIssued
+		return db.AcceptanceReport{}, ErrAcceptanceIssued
 	}
 
 	// Le rang 0 n'est inscrit que si l'e-mail part : la trace dit ce que le
 	// client a recu, pas ce qu'il aurait pu recevoir.
-	if s.mailEnabled {
+	if announce && s.mailEnabled {
 		emails := make([]string, 0, len(recipients))
 		for _, rc := range recipients {
 			msg, err := mailer.AcceptanceIssued(s.mailOf(rc.Email, rc.Firstname, about.ProjectName, report.Title, numero, id), tacitDue)
 			if err != nil {
-				return AcceptanceReportDetail{}, err
+				return db.AcceptanceReport{}, err
 			}
 			if err := enqueue(ctx, q, msg); err != nil {
-				return AcceptanceReportDetail{}, err
+				return db.AcceptanceReport{}, err
 			}
 			emails = append(emails, rc.Email)
 		}
 		if err := q.InsertAcceptanceReminder(ctx, db.InsertAcceptanceReminderParams{
 			ReportID: id, Rank: 0, SentAt: issuedAt, Recipients: emails, RecipientCount: int32(len(emails)),
 		}); err != nil {
-			return AcceptanceReportDetail{}, fmt.Errorf("trace de l'envoi : %w", err)
+			return db.AcceptanceReport{}, fmt.Errorf("trace de l'envoi : %w", err)
 		}
 	}
 
-	if err := tx.Commit(ctx); err != nil {
-		if isUniqueViolation(err) {
-			return AcceptanceReportDetail{}, ErrAcceptancePending
-		}
-		return AcceptanceReportDetail{}, fmt.Errorf("validation de la transaction : %w", err)
+	issued, err := q.LockAcceptanceReport(ctx, id)
+	if err != nil {
+		return db.AcceptanceReport{}, fmt.Errorf("relecture du PV : %w", err)
 	}
-
-	return s.Get(ctx, id, access)
+	return issued, nil
 }
 
 func (s *AcceptanceService) mailOf(to, firstname, project, title string, numero int32, id uuid.UUID) mailer.AcceptanceMail {
@@ -1109,6 +1136,8 @@ type PortalAcceptanceReport struct {
 	WarrantyEndsOn *string                   `json:"warranty_ends_on"`
 	ClosedAt       *time.Time                `json:"closed_at"`
 	Reservations   []AcceptanceReservation   `json:"reservations"`
+	// L'exemplaire signe hors plateforme en vigueur, s'il y en a un.
+	SignedCopy *PortalSignedCopy `json:"signed_copy"`
 }
 
 // PortalAcceptanceSummary est un PV dans la fiche projet du portail.
@@ -1203,6 +1232,12 @@ func (s *AcceptanceService) PortalGet(ctx context.Context, userID, id uuid.UUID)
 	for _, rv := range reservations {
 		out.Reservations = append(out.Reservations, reservationOf(rv, PortalTicketStatus))
 	}
+
+	copies, err := listSignedCopies(ctx, s.q, db.ListSignedCopiesParams{ReportID: &id})
+	if err != nil {
+		return PortalAcceptanceReport{}, err
+	}
+	out.SignedCopy = portalSignedCopyFor(copies, func(db.ListSignedCopiesRow) bool { return true })
 
 	return out, nil
 }
@@ -1335,30 +1370,10 @@ func (s *AcceptanceService) Decide(ctx context.Context, in AcceptanceDecisionInp
 
 	// Chaque reserve, ou chaque point du refus, devient un ticket anomalie,
 	// visible du client et ouvert a son nom.
-	prefix := "Réserve"
-	if in.Outcome == AcceptanceRefused {
-		prefix = "Refus"
-	}
-	for _, rv := range reservations {
-		description := rv.Description
-		if rv.DeliverableID != nil {
-			description = fmt.Sprintf("%s\n\nLivrable : %s", description, titles[*rv.DeliverableID])
-		}
-		subject := fmt.Sprintf("%s, PV n° %d : %s", prefix, *report.Numero, truncateRunes(firstLine(rv.Description), 80))
-		ticket, err := s.tickets.createIn(ctx, q, CreateTicketInput{
-			ProjectID: report.ProjectID, Subject: subject, Description: description,
-			Tracker: "anomalie", Priority: "normal", CreatedBy: &userID,
-			FromPortal: true, AuthorName: user.Firstname,
-		}, subject)
-		if err != nil {
-			return PortalAcceptanceReport{}, err
-		}
-		ticketID := ticket.ID
-		if _, err := q.InsertAcceptanceReservation(ctx, db.InsertAcceptanceReservationParams{
-			ReportID: reportID, DeliverableID: rv.DeliverableID, Description: rv.Description, TicketID: &ticketID,
-		}); err != nil {
-			return PortalAcceptanceReport{}, fmt.Errorf("enregistrement d'une reserve : %w", err)
-		}
+	if err := s.openReservations(ctx, q, report, in.Outcome, reservations, titles, CreateTicketInput{
+		CreatedBy: &userID, FromPortal: true, AuthorName: user.Firstname,
+	}); err != nil {
+		return PortalAcceptanceReport{}, err
 	}
 
 	if err := s.notify(ctx, q, report, row.ProjectName, NotifyAcceptanceDecided, in.UserID, map[string]any{"outcome": in.Outcome}); err != nil {
@@ -1385,6 +1400,40 @@ func (s *AcceptanceService) Decide(ctx context.Context, in AcceptanceDecisionInp
 	}
 
 	return s.PortalGet(ctx, in.UserID, in.ReportID)
+}
+
+// openReservations ouvre un ticket anomalie par reserve, ou par point d'un
+// refus, et l'inscrit sur le PV. author porte qui ouvre le ticket : le client
+// depuis le portail, ou l'admin d'apres un exemplaire signe.
+func (s *AcceptanceService) openReservations(
+	ctx context.Context, q *db.Queries, report db.AcceptanceReport, outcome string,
+	reservations []ReservationInput, titles map[uuid.UUID]string, author CreateTicketInput,
+) error {
+	prefix := "Réserve"
+	if outcome == AcceptanceRefused {
+		prefix = "Refus"
+	}
+	for _, rv := range reservations {
+		description := rv.Description
+		if rv.DeliverableID != nil {
+			description = fmt.Sprintf("%s\n\nLivrable : %s", description, titles[*rv.DeliverableID])
+		}
+		subject := fmt.Sprintf("%s, PV n° %d : %s", prefix, *report.Numero, truncateRunes(firstLine(rv.Description), 80))
+		in := author
+		in.ProjectID, in.Subject, in.Description = report.ProjectID, subject, description
+		in.Tracker, in.Priority = "anomalie", "normal"
+		ticket, err := s.tickets.createIn(ctx, q, in, subject)
+		if err != nil {
+			return err
+		}
+		ticketID := ticket.ID
+		if _, err := q.InsertAcceptanceReservation(ctx, db.InsertAcceptanceReservationParams{
+			ReportID: report.ID, DeliverableID: rv.DeliverableID, Description: rv.Description, TicketID: &ticketID,
+		}); err != nil {
+			return fmt.Errorf("enregistrement d'une reserve : %w", err)
+		}
+	}
+	return nil
 }
 
 // validateDecision verifie la saisie du client et rend les reserves et le

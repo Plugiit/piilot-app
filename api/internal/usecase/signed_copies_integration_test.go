@@ -1,0 +1,715 @@
+//go:build integration
+
+// Exemplaires signes hors plateforme (1.7.2) : l'admin depose l'exemplaire
+// signe a cote de l'original, et ce depot vaut la decision du client, sans
+// accuse ni e-mail. Contre une vraie base : les controles de la cible et la
+// decision vivent dans des declencheurs.
+package usecase_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/plugiit/piilot-app/api/internal/domain"
+	"github.com/plugiit/piilot-app/api/internal/repository/db"
+	"github.com/plugiit/piilot-app/api/internal/storage"
+	"github.com/plugiit/piilot-app/api/internal/usecase"
+	"github.com/plugiit/piilot-app/api/internal/zone"
+)
+
+// signedEnv : les services des trois pieces et celui des exemplaires, sur un
+// meme stockage.
+type signedEnv struct {
+	sc         *usecase.SignedCopyService
+	docs       *usecase.DocumentService
+	acceptance *usecase.AcceptanceService
+	amendments *usecase.AmendmentService
+	files      storage.Store
+}
+
+func newSignedEnv(t *testing.T, pool *pgxpool.Pool) signedEnv {
+	t.Helper()
+	files, err := storage.NewLocal(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs := usecase.NewDocumentService(pool, files, 1<<20, nil, evidenceRetention)
+	docs.SetMail("https://portail.piilot.test", true)
+	acceptance := usecase.NewAcceptanceService(pool, files, usecase.NewTicketService(pool, nil), nil)
+	acceptance.SetMail("https://portail.piilot.test", true)
+	amendments := newAmendments(pool)
+	return signedEnv{
+		sc:   usecase.NewSignedCopyService(pool, docs, acceptance, amendments, nil),
+		docs: docs, acceptance: acceptance, amendments: amendments, files: files,
+	}
+}
+
+// manageOnly : documents.manage sans budgets.read ; budgetsOnly : l'inverse.
+var (
+	manageOnly  = usecase.DocumentAccess{Evidence: true}
+	budgetsOnly = usecase.DocumentAccess{Commercial: true}
+)
+
+func today() time.Time { return time.Now().In(zone.Location()) }
+
+func midnight(d time.Time) time.Time {
+	d = d.In(zone.Location())
+	return time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, zone.Location())
+}
+
+// signedBy : un exemplaire signe recu par e-mail, depose par actor.
+func signedBy(actor uuid.UUID, on time.Time, body string) usecase.SignedCopyInput {
+	return usecase.SignedCopyInput{
+		File: upload("exemplaire-signe.pdf", pdf(body)), SignedOn: on.In(zone.Location()).Format("2006-01-02"),
+		Channel: usecase.SignedChannelEmail, Note: "Retourné par la direction", Actor: actor,
+		IP: "198.51.100.7", UserAgent: "test",
+	}
+}
+
+func textOr(s *string) string {
+	if s == nil {
+		return "<nul>"
+	}
+	return *s
+}
+
+func readAll(t *testing.T, r io.ReadCloser) []byte {
+	t.Helper()
+	defer func() { _ = r.Close() }()
+	b, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestUnDevisSigneHorsPlateformeEstPublieDejaAccepteSansEMail(t *testing.T) {
+	_, pool := newService(t)
+	ctx := context.Background()
+	env := newSignedEnv(t, pool)
+	admin, _ := createUser(t, pool, "admin")
+	a := newPortalClient(t, pool)
+	b := newPortalClient(t, pool)
+	purgeEvidence(t, pool, a.projectID)
+	purgeEvidence(t, pool, b.projectID)
+	yesterday := today().AddDate(0, 0, -1)
+
+	input := func(kind string, on time.Time) usecase.CreateSignedDocumentInput {
+		return usecase.CreateSignedDocumentInput{
+			ProjectID: a.projectID, Kind: kind, Title: "Devis 2026-020",
+			Original: upload("devis.pdf", pdf("devis original")), Signed: signedBy(admin, on, "devis signe"),
+		}
+	}
+
+	// L'equipe, et un compte qui lit les montants sans documents.manage, ne
+	// deposent pas d'exemplaire signe.
+	for _, access := range []usecase.DocumentAccess{team, budgetsOnly} {
+		if _, err := env.sc.CreateSigned(ctx, input("devis", yesterday), access); !errors.Is(err, domain.ErrForbidden) {
+			t.Fatalf("depot sans documents.manage (%+v) : %v", access, err)
+		}
+	}
+	// Un document qui se lit n'a pas d'exemplaire signe ; une signature
+	// future n'existe pas.
+	if _, err := env.sc.CreateSigned(ctx, input("compte_rendu", yesterday), agency); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("compte rendu signe : %v", err)
+	}
+	if _, err := env.sc.CreateSigned(ctx, input("devis", today().AddDate(0, 0, 1)), agency); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("signature datee de demain : %v", err)
+	}
+
+	doc, err := env.sc.CreateSigned(ctx, input("devis", yesterday), agency)
+	if err != nil {
+		t.Fatalf("depot du devis signe : %v", err)
+	}
+	if doc.Status != usecase.DocumentStatusAccepted || len(doc.Versions) != 1 {
+		t.Fatalf("devis signe : %+v", doc)
+	}
+	v := doc.Versions[0]
+	if v.Numero == nil || *v.Numero != 1 || v.PublishedAt == nil || !v.Current {
+		t.Fatalf("la version doit etre publiee et courante : %+v", v)
+	}
+	// La decision est datee de la signature, pas du depot.
+	if v.AcceptedAt == nil || !v.AcceptedAt.Equal(midnight(yesterday)) {
+		t.Fatalf("acceptee le %v, attendu %v", v.AcceptedAt, midnight(yesterday))
+	}
+	if len(v.Acknowledgements) != 0 || len(v.SignedCopies) != 1 {
+		t.Fatalf("ni accuse, un exemplaire : %+v", v)
+	}
+	deposit := v.SignedCopies[0]
+	if deposit.Decision == nil || *deposit.Decision != usecase.AckAccept || deposit.Complement ||
+		deposit.SignedOn != yesterday.Format("2006-01-02") || deposit.Channel != usecase.SignedChannelEmail ||
+		deposit.Sha256 != fingerprint(pdf("devis signe")) || deposit.UploaderName == "" || deposit.ReplacedAt != nil {
+		t.Fatalf("exemplaire : %+v", deposit)
+	}
+
+	// Aucune preuve client inventee, aucun e-mail au client.
+	if n := countRows(t, pool, `SELECT count(*) FROM acknowledgements WHERE project_id = $1`, a.projectID); n != 0 {
+		t.Fatalf("%d accuse(s) pour un exemplaire signe", n)
+	}
+	if n := countRows(t, pool, `SELECT count(*) FROM email_outbox WHERE to_address = $1`, a.email); n != 0 {
+		t.Fatalf("%d e-mail(s) au client", n)
+	}
+	// Le devis est accepte pour le controle des etapes, et n'attend plus le
+	// client.
+	if n := countRows(t, pool,
+		`SELECT count(*) FROM unnest(project_stage_missing($1, false, false, 'production')) m WHERE m = 'devis'`, a.projectID); n != 0 {
+		t.Fatal("le devis signe doit lever le blocage d'etape")
+	}
+	if n := countRows(t, pool, `SELECT client_actions_pending FROM projects WHERE id = $1`, a.projectID); n != 0 {
+		t.Fatalf("%d action(s) en attente du client", n)
+	}
+	if n := countRows(t, pool,
+		`SELECT count(*) FROM audit_log WHERE action = 'document.signed_copy_added' AND target_id = $1 AND actor_id = $2 AND ip = '198.51.100.7'`,
+		v.ID.String(), admin); n != 1 {
+		t.Fatalf("journal d'audit : %d entree(s)", n)
+	}
+
+	// Le client voit l'exemplaire a cote de l'original et le telecharge ;
+	// l'autre client ne voit ni l'un ni l'autre.
+	page, err := env.docs.PortalDocument(ctx, a.userID, doc.ID)
+	if err != nil {
+		t.Fatalf("page du portail : %v", err)
+	}
+	if page.Status != usecase.DocumentStatusAccepted || page.Current.SignedCopy == nil ||
+		page.Current.SignedCopy.ID != deposit.ID || page.Current.SignedCopy.SignedOn != deposit.SignedOn {
+		t.Fatalf("portail : %+v", page.Current)
+	}
+	_, content, err := env.sc.PortalOpen(ctx, a.userID, deposit.ID)
+	if err != nil {
+		t.Fatalf("telechargement par le client : %v", err)
+	}
+	if string(readAll(t, content)) != string(pdf("devis signe")) {
+		t.Fatal("le client doit recevoir l'exemplaire signe")
+	}
+	if _, _, err := env.sc.PortalOpen(ctx, b.userID, deposit.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("exemplaire d'un autre client : %v", err)
+	}
+	if _, err := env.docs.PortalDocument(ctx, b.userID, doc.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("document d'un autre client : %v", err)
+	}
+	// L'exemplaire d'un devis porte des montants, comme l'original.
+	if _, _, err := env.sc.Open(ctx, deposit.ID, team); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("exemplaire d'un devis ouvert par l'equipe : %v", err)
+	}
+
+	// En ajout seul.
+	if _, err := pool.Exec(ctx, `UPDATE signed_copies SET note = 'modifiee' WHERE id = $1`, deposit.ID); err == nil {
+		t.Fatal("un exemplaire signe ne se modifie pas")
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM signed_copies WHERE id = $1`, deposit.ID); err == nil {
+		t.Fatal("un exemplaire signe ne s'efface pas")
+	}
+	// La base refuse un remplacement qui ne garde pas l'empreinte de
+	// l'original.
+	if _, err := pool.Exec(ctx,
+		`INSERT INTO signed_copies (project_id, document_version_id, original_sha256, signed_on, channel, filename,
+		     content_type, size_bytes, storage_key, sha256, uploader_email, uploader_name, replaces_id, replace_reason)
+		 VALUES ($1, $2, sha256('autre'::bytea), current_date, 'email', 'x.pdf', 'application/pdf', 1, $3, sha256('x'::bytea),
+		     'a@piilot.test', 'A', $4, 'Fichier errone remplace')`,
+		a.projectID, v.ID, uuid.NewString(), deposit.ID); err == nil {
+		t.Fatal("un remplacement doit garder l'empreinte de l'original")
+	}
+}
+
+func TestUnExemplaireSigneAccepteLaVersionEnAttenteEtSeRemplaceAvecUnMotif(t *testing.T) {
+	_, pool := newService(t)
+	ctx := context.Background()
+	env := newSignedEnv(t, pool)
+	admin, _ := createUser(t, pool, "admin")
+	a := newPortalClient(t, pool)
+	purgeEvidence(t, pool, a.projectID)
+
+	doc := publishedDevis(t, env.docs, a.projectID, admin, pdf("devis v1"))
+	v1 := doc.Versions[0].ID
+	emails := countRows(t, pool, `SELECT count(*) FROM email_outbox WHERE to_address = $1`, a.email)
+
+	// Le client n'a pas signe avant que le devis existe.
+	if _, err := env.sc.SignVersion(ctx, v1, signedBy(admin, today().AddDate(0, 0, -1), "x"), agency); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("signature anterieure a la publication : %v", err)
+	}
+	if _, err := env.sc.SignVersion(ctx, v1, signedBy(admin, today(), "x"), team); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("depot par l'equipe : %v", err)
+	}
+
+	got, err := env.sc.SignVersion(ctx, v1, signedBy(admin, today(), "devis v1 signe"), agency)
+	if err != nil {
+		t.Fatalf("depot de l'exemplaire : %v", err)
+	}
+	version := got.Versions[0]
+	if got.Status != usecase.DocumentStatusAccepted || version.AcceptedAt == nil || !version.AcceptedAt.Equal(midnight(today())) {
+		t.Fatalf("version acceptee a la date de signature : %+v", version)
+	}
+	if n := countRows(t, pool, `SELECT count(*) FROM email_outbox WHERE to_address = $1`, a.email); n != emails {
+		t.Fatal("aucun e-mail ne part au client")
+	}
+	if _, err := env.sc.SignVersion(ctx, v1, signedBy(admin, today(), "encore"), agency); !errors.Is(err, usecase.ErrSignedCopyExists) {
+		t.Fatalf("second depot : %v", err)
+	}
+
+	// Remplacement : un motif, l'ancien reste, le client ne voit que le
+	// nouveau.
+	first := version.SignedCopies[0]
+	replacement := func(reason string, access usecase.DocumentAccess, id uuid.UUID) error {
+		_, err := env.sc.Replace(ctx, id, usecase.ReplaceSignedCopyInput{
+			File: upload("bon-exemplaire.pdf", pdf("bon exemplaire")), Reason: reason, Actor: admin,
+		}, access)
+		return err
+	}
+	if err := replacement("court", agency, first.ID); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("motif trop court : %v", err)
+	}
+	if err := replacement("Fichier d'un autre dossier déposé par erreur", team, first.ID); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("remplacement par l'equipe : %v", err)
+	}
+	if err := replacement("Fichier d'un autre dossier déposé par erreur", agency, first.ID); err != nil {
+		t.Fatalf("remplacement : %v", err)
+	}
+	if err := replacement("Encore un fichier errone", agency, first.ID); !errors.Is(err, usecase.ErrSignedCopyReplaced) {
+		t.Fatalf("remplacement d'un exemplaire deja remplace : %v", err)
+	}
+
+	detail, err := env.docs.Get(ctx, doc.ID, agency)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copies := detail.Versions[0].SignedCopies
+	if len(copies) != 2 || copies[0].ReplacedAt == nil || copies[0].ReplacedReason != "Fichier d'un autre dossier déposé par erreur" ||
+		copies[1].ReplacesID == nil || *copies[1].ReplacesID != first.ID || copies[1].Decision != nil || copies[1].Complement ||
+		copies[1].SignedOn != first.SignedOn || copies[1].Channel != first.Channel || copies[1].ReplacedAt != nil {
+		t.Fatalf("chaine des exemplaires : %+v", copies)
+	}
+	if !detail.Versions[0].AcceptedAt.Equal(*version.AcceptedAt) {
+		t.Fatal("le remplacement ne change pas la decision")
+	}
+
+	page, err := env.docs.PortalDocument(ctx, a.userID, doc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Current.SignedCopy == nil || page.Current.SignedCopy.ID != copies[1].ID {
+		t.Fatalf("le portail montre l'exemplaire en vigueur : %+v", page.Current.SignedCopy)
+	}
+	if _, _, err := env.sc.PortalOpen(ctx, a.userID, first.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("un exemplaire remplace n'est plus servi au client : %v", err)
+	}
+	if _, _, err := env.sc.Open(ctx, first.ID, agency); err != nil {
+		t.Fatalf("l'agence garde l'exemplaire remplace : %v", err)
+	}
+
+	// L'export RGPD du client ne porte que l'exemplaire en vigueur ;
+	// l'effacement releve aussi la cle de l'ancien.
+	q := db.New(pool)
+	files, err := q.RgpdClientFiles(ctx, db.RgpdClientFilesParams{Subject: a.clientID, After: uuid.Nil, PageSize: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exported := map[uuid.UUID]bool{}
+	for _, f := range files {
+		exported[f.ID] = true
+	}
+	if !exported[copies[1].ID] || exported[first.ID] {
+		t.Fatalf("export : en vigueur %v, remplace %v", exported[copies[1].ID], exported[first.ID])
+	}
+	keys, err := q.RgpdClientReplacedSignedCopyKeys(ctx, a.clientID)
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("cles des exemplaires remplaces : %v, %v", keys, err)
+	}
+}
+
+func TestUnExemplaireSigneCompleteUneAcceptationDuPortailEtPublieUnBrouillon(t *testing.T) {
+	_, pool := newService(t)
+	ctx := context.Background()
+	env := newSignedEnv(t, pool)
+	admin, _ := createUser(t, pool, "admin")
+	a := newPortalClient(t, pool)
+	purgeEvidence(t, pool, a.projectID)
+
+	// Accepte sur le portail : l'exemplaire complete sans toucher la decision.
+	doc := publishedDevis(t, env.docs, a.projectID, admin, pdf("devis v1"))
+	acceptAsShown(t, env.docs, a.userID, doc.ID, "")
+	before, err := env.docs.Get(ctx, doc.ID, agency)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := env.sc.SignVersion(ctx, doc.Versions[0].ID, signedBy(admin, today(), "devis v1 signe"), agency)
+	if err != nil {
+		t.Fatalf("complement : %v", err)
+	}
+	if c := got.Versions[0].SignedCopies; len(c) != 1 || c[0].Decision != nil || !c[0].Complement {
+		t.Fatalf("complement : %+v", c)
+	}
+	if !got.Versions[0].AcceptedAt.Equal(*before.Versions[0].AcceptedAt) {
+		t.Fatal("un complement ne change pas la date d'acceptation")
+	}
+
+	// Un brouillon depose avec son exemplaire est publie sans e-mail.
+	emails := countRows(t, pool, `SELECT count(*) FROM email_outbox WHERE to_address = $1`, a.email)
+	withDraft, err := env.docs.AddVersion(ctx, doc.ID, upload("devis-v2.pdf", pdf("devis v2")), admin, agency)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var draft uuid.UUID
+	for _, v := range withDraft.Versions {
+		if v.PublishedAt == nil {
+			draft = v.ID
+		}
+	}
+	// Signe sur papier avant d'arriver dans Piilot : la date peut preceder la
+	// publication qui se fait avec le depot.
+	signed, err := env.sc.SignVersion(ctx, draft, signedBy(admin, today().AddDate(0, 0, -3), "devis v2 signe"), agency)
+	if err != nil {
+		t.Fatalf("brouillon signe : %v", err)
+	}
+	found := false
+	for _, v := range signed.Versions {
+		if v.ID != draft {
+			continue
+		}
+		found = true
+		if !v.Current || v.Numero == nil || *v.Numero != 2 || v.AcceptedAt == nil {
+			t.Fatalf("v2 publiee et acceptee : %+v", v)
+		}
+	}
+	if !found {
+		t.Fatal("la v2 manque au panneau")
+	}
+	if n := countRows(t, pool, `SELECT count(*) FROM email_outbox WHERE to_address = $1`, a.email); n != emails {
+		t.Fatal("la publication d'une version signee ne previent pas le client")
+	}
+
+	// Une version depassee ne recoit pas d'exemplaire.
+	other := publishedDevis(t, env.docs, a.projectID, admin, pdf("autre v1"))
+	next, err := env.docs.AddVersion(ctx, other.ID, upload("autre-v2.pdf", pdf("autre v2")), admin, agency)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range next.Versions {
+		if v.PublishedAt == nil {
+			if _, err := env.docs.Publish(ctx, v.ID, admin, agency); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := env.sc.SignVersion(ctx, other.Versions[0].ID, signedBy(admin, today(), "x"), agency); !errors.Is(err, usecase.ErrSignedCopyOutdated) {
+		t.Fatalf("version depassee : %v", err)
+	}
+}
+
+func TestUnPVSigneHorsPlateformeEstEmisEtClosSansCompteDuPortail(t *testing.T) {
+	_, pool := newService(t)
+	ctx := context.Background()
+	env := newSignedEnv(t, pool)
+	admin, _ := createUser(t, pool, "admin")
+	// Un client sans compte du portail : le PV ne peut pas partir par e-mail.
+	projectID := newProject(t, pool, 0)
+	purgeEvidence(t, pool, projectID)
+	maquette := fileDeliverable(t, pool, env.files, projectID, "Maquettes", pdf("maquette"))
+
+	draft, err := env.acceptance.Create(ctx, usecase.CreateAcceptanceInput{ProjectID: projectID, Actor: admin}, agency)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.acceptance.Issue(ctx, draft.ID, admin, agency); !errors.Is(err, usecase.ErrNoPortalRecipient) {
+		t.Fatalf("emission sans compte du portail : %v", err)
+	}
+
+	yesterday := today().AddDate(0, 0, -1)
+	in := func(outcome string) usecase.SignAcceptanceInput {
+		return usecase.SignAcceptanceInput{SignedCopyInput: signedBy(admin, yesterday, "pv signe"), Outcome: outcome}
+	}
+	if _, err := env.sc.SignAcceptance(ctx, draft.ID, in(usecase.AcceptanceWithout), team); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("depot par l'equipe : %v", err)
+	}
+	if _, err := env.sc.SignAcceptance(ctx, draft.ID, in(""), agency); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("brouillon signe sans issue : %v", err)
+	}
+
+	got, err := env.sc.SignAcceptance(ctx, draft.ID, in(usecase.AcceptanceWithout), agency)
+	if err != nil {
+		t.Fatalf("PV emis et signe : %v", err)
+	}
+	if got.Status != usecase.AcceptanceStatusClosed || got.Numero == nil || *got.Numero != 1 || got.Outcome == nil ||
+		*got.Outcome != usecase.AcceptanceWithout || got.Decision != nil || len(got.Reminders) != 0 {
+		t.Fatalf("PV clos sans accuse ni envoi : %+v", got)
+	}
+	if got.DecidedAt == nil || !got.DecidedAt.Equal(midnight(yesterday)) {
+		t.Fatalf("date du PV : %v, attendu %v", got.DecidedAt, midnight(yesterday))
+	}
+	// Trois mois apres la signature, a la facon de Postgres : le 30 novembre
+	// donne le 28 fevrier, la ou Go deborderait sur mars.
+	var warranty string
+	if err := pool.QueryRow(ctx, `SELECT to_char(($1::date + interval '3 months')::date, 'YYYY-MM-DD')`,
+		yesterday.Format("2006-01-02")).Scan(&warranty); err != nil {
+		t.Fatal(err)
+	}
+	if got.WarrantyEndsOn == nil || *got.WarrantyEndsOn != warranty {
+		t.Fatalf("garantie jusqu'au %v, attendu %s", textOr(got.WarrantyEndsOn), warranty)
+	}
+	if len(got.SignedCopies) != 1 || got.SignedCopies[0].Decision == nil || *got.SignedCopies[0].Decision != usecase.AcceptanceWithout {
+		t.Fatalf("exemplaire du PV : %+v", got.SignedCopies)
+	}
+
+	// La cloture valide le livrable, sans auteur (1.7.1).
+	var decision string
+	var decidedBy, byReport *uuid.UUID
+	if err := pool.QueryRow(ctx,
+		`SELECT v.decision, v.decided_by, v.decided_by_report FROM deliverable_versions v
+		 JOIN deliverables d ON d.current_version_id = v.id WHERE d.id = $1`, maquette,
+	).Scan(&decision, &decidedBy, &byReport); err != nil {
+		t.Fatal(err)
+	}
+	if decision != "valide" || decidedBy != nil || byReport == nil || *byReport != draft.ID {
+		t.Fatalf("livrable : %s, par %v, PV %v", decision, decidedBy, byReport)
+	}
+	if n := countRows(t, pool,
+		`SELECT count(*) FROM audit_log WHERE action = 'acceptance.signed_copy_added' AND target_id = $1 AND details->>'issued' = 'true'`,
+		draft.ID.String()); n != 1 {
+		t.Fatalf("journal d'audit : %d entree(s)", n)
+	}
+	if n := countRows(t, pool, `SELECT count(*) FROM acknowledgements WHERE acceptance_report_id = $1`, draft.ID); n != 0 {
+		t.Fatal("aucun accuse pour un PV signe hors plateforme")
+	}
+}
+
+func TestUnPVSigneAvecReservesOuvreSesTicketsEtUnPVTaciteRecoitUnComplement(t *testing.T) {
+	_, pool := newService(t)
+	ctx := context.Background()
+	env := newSignedEnv(t, pool)
+	admin, _ := createUser(t, pool, "admin")
+	a := newPortalClient(t, pool)
+	b := newPortalClient(t, pool)
+	purgeEvidence(t, pool, a.projectID)
+	purgeEvidence(t, pool, b.projectID)
+	maquette := fileDeliverable(t, pool, env.files, a.projectID, "Maquettes", pdf("maquette"))
+
+	issued := issuedReport(t, env.acceptance, a.projectID, admin)
+	emails := countRows(t, pool, `SELECT count(*) FROM email_outbox WHERE to_address = $1`, a.email)
+	in := usecase.SignAcceptanceInput{
+		SignedCopyInput: signedBy(admin, today().AddDate(0, 0, -1), "pv signe avec reserves"),
+		Outcome:         usecase.AcceptanceWith,
+		Reservations:    []usecase.ReservationInput{{DeliverableID: &maquette, Description: "Le logo est flou en pied de page."}},
+	}
+	if _, err := env.sc.SignAcceptance(ctx, issued.ID, in, agency); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("signature anterieure a l'emission : %v", err)
+	}
+	in.SignedCopyInput = signedBy(admin, today(), "pv signe avec reserves")
+	got, err := env.sc.SignAcceptance(ctx, issued.ID, in, agency)
+	if err != nil {
+		t.Fatalf("PV signe avec reserves : %v", err)
+	}
+	if got.Status != usecase.AcceptanceStatusReserved || len(got.Reservations) != 1 || got.Reservations[0].Ticket == nil {
+		t.Fatalf("reserves : %+v", got)
+	}
+	var visible bool
+	var createdBy *uuid.UUID
+	if err := pool.QueryRow(ctx, `SELECT client_visible, created_by FROM tickets WHERE id = $1`, got.Reservations[0].Ticket.ID).
+		Scan(&visible, &createdBy); err != nil {
+		t.Fatal(err)
+	}
+	if !visible || createdBy == nil || *createdBy != admin {
+		t.Fatalf("ticket de la reserve : visible %v, ouvert par %v", visible, createdBy)
+	}
+	if n := countRows(t, pool, `SELECT count(*) FROM email_outbox WHERE to_address = $1`, a.email); n != emails {
+		t.Fatal("aucun e-mail ne part au client")
+	}
+	// Un second depot est un remplacement, pas un nouvel exemplaire.
+	in.Outcome, in.Reservations = "", nil
+	in.SignedCopyInput = signedBy(admin, today(), "encore")
+	if _, err := env.sc.SignAcceptance(ctx, issued.ID, in, agency); !errors.Is(err, usecase.ErrSignedCopyExists) {
+		t.Fatalf("second exemplaire : %v", err)
+	}
+
+	page, err := env.acceptance.PortalGet(ctx, a.userID, issued.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.SignedCopy == nil || page.Statements != nil {
+		t.Fatalf("portail : exemplaire %v, phrases %v", page.SignedCopy, page.Statements)
+	}
+	if _, _, err := env.sc.PortalOpen(ctx, b.userID, page.SignedCopy.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("exemplaire d'un autre client : %v", err)
+	}
+
+	// Un PV repute accepte recoit l'exemplaire en complement ; une issue
+	// saisie dirait autre chose que ce qui est enregistre.
+	fileDeliverable(t, pool, env.files, b.projectID, "Site", pdf("site"))
+	tacit := issuedReport(t, env.acceptance, b.projectID, admin)
+	if _, err := pool.Exec(ctx, `UPDATE acceptance_reports SET outcome = 'tacite', decided_at = now() WHERE id = $1`, tacit.ID); err != nil {
+		t.Fatal(err)
+	}
+	complement := usecase.SignAcceptanceInput{SignedCopyInput: signedBy(admin, today(), "pv tacite signe"), Outcome: usecase.AcceptanceWithout}
+	if _, err := env.sc.SignAcceptance(ctx, tacit.ID, complement, agency); !errors.Is(err, usecase.ErrAcceptanceDecided) {
+		t.Fatalf("issue saisie sur un PV tacite : %v", err)
+	}
+	complement.Outcome = ""
+	complement.SignedCopyInput = signedBy(admin, today(), "pv tacite signe")
+	done, err := env.sc.SignAcceptance(ctx, tacit.ID, complement, agency)
+	if err != nil {
+		t.Fatalf("complement d'un PV tacite : %v", err)
+	}
+	if done.Outcome == nil || *done.Outcome != usecase.AcceptanceTacit || len(done.SignedCopies) != 1 || !done.SignedCopies[0].Complement {
+		t.Fatalf("PV tacite : %+v", done)
+	}
+
+	// Un PV refuse le reste.
+	refused := issuedReport(t, env.acceptance, b.projectID, admin)
+	if _, err := decideAsShown(t, env.acceptance, b.userID, refused.ID, usecase.AcceptanceRefused, nil, "Le site ne s'affiche pas."); err != nil {
+		t.Fatal(err)
+	}
+	complement.SignedCopyInput = signedBy(admin, today(), "pv refuse signe")
+	if _, err := env.sc.SignAcceptance(ctx, refused.ID, complement, agency); !errors.Is(err, usecase.ErrSignedCopyRefused) {
+		t.Fatalf("PV refuse : %v", err)
+	}
+}
+
+func TestUnAvenantSigneHorsPlateformeVautAcceptation(t *testing.T) {
+	_, pool := newService(t)
+	ctx := context.Background()
+	env := newSignedEnv(t, pool)
+	admin, _ := createUser(t, pool, "admin")
+	a := newPortalClient(t, pool)
+	purgeEvidence(t, pool, a.projectID)
+	ticketID := newTicket(t, pool, a.projectID, admin, "evolution")
+
+	draft, err := env.amendments.CreateFromTicket(ctx, ticketID, admin, agency)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.amendments.Update(ctx, draft.ID, usecase.UpdateAmendmentInput{
+		Scope: ptr("Une page Carrières."), AmountCents: ptr(int64(125000)), HoursAdded: ptr(12.0), DelayDays: ptr(10),
+	}, agency); err != nil {
+		t.Fatal(err)
+	}
+	emails := countRows(t, pool, `SELECT count(*) FROM email_outbox WHERE to_address = $1`, a.email)
+
+	for _, access := range []usecase.DocumentAccess{team, budgetsOnly, manageOnly} {
+		if _, err := env.sc.SignAmendment(ctx, draft.ID, signedBy(admin, today(), "avenant signe"), access); !errors.Is(err, domain.ErrForbidden) {
+			t.Fatalf("depot sans documents.manage et budgets.read (%+v) : %v", access, err)
+		}
+	}
+
+	// Brouillon chiffre : emis et accepte d'un coup, sans e-mail.
+	got, err := env.sc.SignAmendment(ctx, draft.ID, signedBy(admin, today(), "avenant signe"), agency)
+	if err != nil {
+		t.Fatalf("avenant emis et signe : %v", err)
+	}
+	if got.Status != usecase.AmendmentStatusAccepted || got.Numero == nil || got.Decision != nil || len(got.SignedCopies) != 1 {
+		t.Fatalf("avenant signe : %+v", got)
+	}
+	if n := countRows(t, pool, `SELECT count(*) FROM email_outbox WHERE to_address = $1`, a.email); n != emails {
+		t.Fatal("aucun e-mail ne part au client")
+	}
+	// Le report sur le projet fonctionne comme pour une acceptation du portail.
+	applied, err := env.amendments.Apply(ctx, draft.ID, admin, agency)
+	if err != nil || applied.AppliedAt == nil {
+		t.Fatalf("report de l'avenant signe : %v", err)
+	}
+	page, err := env.amendments.PortalGet(ctx, a.userID, draft.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.SignedCopy == nil || page.Statements != nil {
+		t.Fatalf("portail : exemplaire %v, phrases %v", page.SignedCopy, page.Statements)
+	}
+
+	// Un avenant retire le reste.
+	other, err := env.amendments.CreateFromTicket(ctx, ticketID, admin, agency)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.amendments.Update(ctx, other.ID, usecase.UpdateAmendmentInput{
+		Scope: ptr("Une page Presse."), AmountCents: ptr(int64(50000)),
+	}, agency); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.amendments.Issue(ctx, other.ID, admin, agency); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.amendments.Withdraw(ctx, other.ID, agency); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.sc.SignAmendment(ctx, other.ID, signedBy(admin, today(), "retire"), agency); !errors.Is(err, usecase.ErrSignedCopyRefused) {
+		t.Fatalf("avenant retire : %v", err)
+	}
+}
+
+func TestUnExemplaireSigneMetLeClientSousConservationEtPartAvecLui(t *testing.T) {
+	_, pool := newService(t)
+	ctx := context.Background()
+	env := newSignedEnv(t, pool)
+	admin, _ := createUser(t, pool, "admin")
+	a := newPortalClient(t, pool)
+	purgeEvidence(t, pool, a.projectID)
+
+	doc, err := env.sc.CreateSigned(ctx, usecase.CreateSignedDocumentInput{
+		ProjectID: a.projectID, Kind: "cahier_des_charges", Title: "Cahier des charges",
+		Original: upload("cdc.pdf", pdf("cdc")), Signed: signedBy(admin, today(), "cdc signe"),
+	}, agency)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := doc.Versions[0].SignedCopies[0].ID
+	if _, err := env.sc.Replace(ctx, first, usecase.ReplaceSignedCopyInput{
+		File: upload("cdc-signe.pdf", pdf("cdc signe, bon fichier")), Reason: "Page de signature manquante", Actor: admin,
+	}, agency); err != nil {
+		t.Fatal(err)
+	}
+	var keys []string
+	rows, err := pool.Query(ctx, `SELECT storage_key FROM signed_copies WHERE project_id = $1`, a.projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			t.Fatal(err)
+		}
+		keys = append(keys, k)
+	}
+	rows.Close()
+	if len(keys) != 2 {
+		t.Fatalf("%d exemplaire(s)", len(keys))
+	}
+
+	// Un exemplaire signe est une preuve : le client est sous conservation.
+	erasures := usecase.NewRgpdErasureService(pool, env.files, usecase.NewDiscordService(pool, []byte("test-secret-test-secret-test-secret")), time.Hour, 0, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	erasures.SetEvidenceRetention(evidenceRetention)
+	if _, err := erasures.Request(ctx, &admin, usecase.RgpdSubjectClient, a.clientID); !errors.Is(err, usecase.ErrEvidenceRetained) {
+		t.Fatalf("effacement d'un client sous conservation : %v", err)
+	}
+
+	// Force, l'effacement emporte les exemplaires et leurs fichiers, remplace
+	// compris.
+	item, err := erasures.RequestOverridingEvidence(ctx, &admin, usecase.RgpdSubjectClient, a.clientID, "Demande écrite du client, litige clos")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE rgpd_erasures SET scheduled_for = now() - interval '1 minute' WHERE id = $1`, item.ID); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 20; i++ {
+		worked, err := erasures.Execute(ctx)
+		if err != nil {
+			t.Fatalf("effacement : %v", err)
+		}
+		if !worked {
+			break
+		}
+	}
+	if n := countRows(t, pool, `SELECT count(*) FROM signed_copies WHERE project_id = $1`, a.projectID); n != 0 {
+		t.Fatalf("%d exemplaire(s) restant(s)", n)
+	}
+	for _, k := range keys {
+		if f, err := env.files.Open(k); err == nil {
+			_ = f.Close()
+			t.Errorf("le fichier %s reste sur le disque", k)
+		}
+	}
+}

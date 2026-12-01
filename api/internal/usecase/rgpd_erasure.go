@@ -943,7 +943,8 @@ func (s *RgpdErasureService) eraseClient(ctx context.Context, tx pgx.Tx, q *db.Q
 	}
 
 	// Les cles de fichiers sont relevees AVANT la suppression des lignes.
-	// Meme requete que l'export : ce qui est archive est exactement ce qui est efface.
+	// Meme requete que l'export : ce qui est archive est efface, et en plus les
+	// exemplaires signes remplaces, que l'export ne contient pas.
 	nFiles, err := s.clientFileKeys(ctx, q, clientID, res)
 	if err != nil {
 		return nil, err
@@ -999,6 +1000,13 @@ func (s *RgpdErasureService) eraseClient(ctx context.Context, tx pgx.Tx, q *db.Q
 	}
 
 	res.add("acknowledgements", n)
+
+	// Les exemplaires signes hors plateforme, sans cascade eux non plus.
+	if n, err = q.EraseDeleteClientSignedCopies(ctx, clientID); err != nil {
+		return nil, fmt.Errorf("exemplaires signes : %w", err)
+	}
+
+	res.add("signed_copies", n)
 
 	if _, err = q.EraseDeleteClientProjects(ctx, clientID); err != nil {
 		return nil, fmt.Errorf("projets : %w", err)
@@ -1063,7 +1071,8 @@ func (s *RgpdErasureService) ScheduleInactive(ctx context.Context) (int, error) 
 }
 
 // clientFileKeys releve les cles de tous les fichiers d'un client, page par
-// page, avec la requete de l'export (RgpdClientFiles).
+// page, avec la requete de l'export (RgpdClientFiles), plus celles des
+// exemplaires signes remplaces, que l'export ne contient pas.
 func (s *RgpdErasureService) clientFileKeys(ctx context.Context, q *db.Queries, clientID uuid.UUID, res *erasure) (int64, error) {
 	var (
 		total int64
@@ -1083,7 +1092,16 @@ func (s *RgpdErasureService) clientFileKeys(ctx context.Context, q *db.Queries, 
 		}
 
 		if len(rows) < rgpdPageSize {
-			return total, nil
+			break
 		}
 	}
+
+	// Les exemplaires signes remplaces : absents de l'export (le fichier a pu
+	// etre celui d'un autre client, depose par erreur), effaces quand meme.
+	replaced, err := q.RgpdClientReplacedSignedCopyKeys(ctx, clientID)
+	if err != nil {
+		return total, fmt.Errorf("lecture des exemplaires remplaces : %w", err)
+	}
+	res.keys = append(res.keys, replaced...)
+	return total + int64(len(replaced)), nil
 }

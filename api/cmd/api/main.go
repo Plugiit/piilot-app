@@ -162,6 +162,9 @@ func run(cfg config.Config, log *slog.Logger) error {
 	acceptanceService.SetMail(cfg.URLFor(spaces.Client), sender.Configured())
 	amendmentService := usecase.NewAmendmentService(pool, notifyBus)
 	amendmentService.SetMail(cfg.URLFor(spaces.Client), sender.Configured())
+	// Exemplaires signes hors plateforme : deposes par l'admin, ils publient
+	// ou emettent la piece au besoin, sans e-mail au client.
+	signedCopyService := usecase.NewSignedCopyService(pool, documentService, acceptanceService, amendmentService, notifyBus)
 	portalService.SetLinkSecret(cfg.JWTSecret)
 
 	// Le bot Discord : ses cles, la liaison des comptes et le flux qu'il relit.
@@ -223,6 +226,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 		Documents:     handler.NewDocuments(documentService),
 		Acceptance:    handler.NewAcceptance(acceptanceService),
 		Amendments:    handler.NewAmendments(amendmentService),
+		SignedCopies:  handler.NewSignedCopies(signedCopyService),
 		Portal:        handler.NewPortal(portalService),
 		Services:      handler.NewServices(usecase.NewServiceService(pool)),
 		SidebarApps:   handler.NewSidebarApps(usecase.NewSidebarAppService(pool, files)),

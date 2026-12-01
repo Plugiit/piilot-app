@@ -851,6 +851,15 @@ SELECT f.id, f.filename, f.storage_key FROM (
     JOIN project_documents d ON d.id = v.document_id
     JOIN projects p ON p.id = d.project_id
     WHERE p.client_id = $1::uuid
+    UNION ALL
+    -- Les exemplaires signes en vigueur. Un exemplaire remplace a pu etre un
+    -- fichier depose par erreur, celui d'un autre client : il ne part pas
+    -- dans l'export, et l'effacement releve sa cle a part.
+    SELECT s.id, s.filename, s.storage_key
+    FROM signed_copies s
+    JOIN projects p ON p.id = s.project_id
+    WHERE p.client_id = $1::uuid
+      AND NOT EXISTS (SELECT 1 FROM signed_copies n WHERE n.replaces_id = s.id)
 ) f
 WHERE f.id > $2::uuid
 ORDER BY f.id
@@ -870,8 +879,10 @@ type RgpdClientFilesRow struct {
 }
 
 // Client : TOUS les fichiers du client (pieces jointes des projets, des taches
-// et des tickets, logo de chaque projet, versions des documents de projet). Source unique : l'archive
-// d'export les ajoute, et l'effacement releve ses cles ici pour les supprimer.
+// et des tickets, logo de chaque projet, versions des documents de projet,
+// exemplaires signes en vigueur). Source unique : l'archive
+// d'export les ajoute, et l'effacement releve ses cles ici pour les supprimer
+// (plus celles des exemplaires remplaces : RgpdClientReplacedSignedCopyKeys).
 func (q *Queries) RgpdClientFiles(ctx context.Context, arg RgpdClientFilesParams) ([]RgpdClientFilesRow, error) {
 	rows, err := q.db.Query(ctx, rgpdClientFiles, arg.Subject, arg.After, arg.PageSize)
 	if err != nil {
@@ -1174,6 +1185,53 @@ func (q *Queries) RgpdClientReports(ctx context.Context, arg RgpdClientReportsPa
 	items := []RgpdClientReportsRow{}
 	for rows.Next() {
 		var i RgpdClientReportsRow
+		if err := rows.Scan(&i.ID, &i.Data); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const rgpdClientSignedCopies = `-- name: RgpdClientSignedCopies :many
+SELECT s.id AS id,
+       (to_jsonb(s) - 'storage_key'::text - 'uploaded_by'::text || jsonb_build_object(
+           'sha256', encode(s.sha256, 'hex'),
+           'original_sha256', encode(s.original_sha256, 'hex'),
+           'filename', CASE WHEN EXISTS (SELECT 1 FROM signed_copies n WHERE n.replaces_id = s.id)
+                            THEN NULL ELSE s.filename END))::jsonb AS data
+FROM signed_copies s
+WHERE s.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = $1::uuid)
+  AND s.id > $2::uuid
+ORDER BY s.id
+LIMIT $3
+`
+
+type RgpdClientSignedCopiesParams struct {
+	Subject  uuid.UUID `json:"subject"`
+	After    uuid.UUID `json:"after"`
+	PageSize int32     `json:"page_size"`
+}
+
+type RgpdClientSignedCopiesRow struct {
+	ID   uuid.UUID `json:"id"`
+	Data []byte    `json:"data"`
+}
+
+// Client : les exemplaires signes deposes sur ses projets, empreintes
+// comprises. Un exemplaire remplace garde sa ligne, sans son nom de fichier.
+func (q *Queries) RgpdClientSignedCopies(ctx context.Context, arg RgpdClientSignedCopiesParams) ([]RgpdClientSignedCopiesRow, error) {
+	rows, err := q.db.Query(ctx, rgpdClientSignedCopies, arg.Subject, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RgpdClientSignedCopiesRow{}
+	for rows.Next() {
+		var i RgpdClientSignedCopiesRow
 		if err := rows.Scan(&i.ID, &i.Data); err != nil {
 			return nil, err
 		}

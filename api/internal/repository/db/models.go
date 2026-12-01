@@ -1009,6 +1009,31 @@ type SidebarApp struct {
 	FaviconAttemptedAt *time.Time `json:"favicon_attempted_at"`
 }
 
+type SignedCopy struct {
+	ID                 uuid.UUID  `json:"id"`
+	CreatedAt          time.Time  `json:"created_at"`
+	ProjectID          uuid.UUID  `json:"project_id"`
+	DocumentVersionID  *uuid.UUID `json:"document_version_id"`
+	AcceptanceReportID *uuid.UUID `json:"acceptance_report_id"`
+	AmendmentID        *uuid.UUID `json:"amendment_id"`
+	OriginalSha256     []byte     `json:"original_sha256"`
+	Decision           *string    `json:"decision"`
+	Input              []byte     `json:"input"`
+	SignedOn           time.Time  `json:"signed_on"`
+	Channel            string     `json:"channel"`
+	Note               string     `json:"note"`
+	Filename           string     `json:"filename"`
+	ContentType        string     `json:"content_type"`
+	SizeBytes          int64      `json:"size_bytes"`
+	StorageKey         string     `json:"storage_key"`
+	Sha256             []byte     `json:"sha256"`
+	UploadedBy         *uuid.UUID `json:"uploaded_by"`
+	UploaderEmail      string     `json:"uploader_email"`
+	UploaderName       string     `json:"uploader_name"`
+	ReplacesID         *uuid.UUID `json:"replaces_id"`
+	ReplaceReason      string     `json:"replace_reason"`
+}
+
 type SiteBackupRun struct {
 	ID         uuid.UUID `json:"id"`
 	ProjectID  uuid.UUID `json:"project_id"`

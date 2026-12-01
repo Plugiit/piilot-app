@@ -181,6 +181,8 @@ type AmendmentDetail struct {
 	PortalRecipients int        `json:"portal_recipients"`
 	ReplacesID       *uuid.UUID `json:"replaces_id"`
 	CreatedAt        time.Time  `json:"created_at"`
+	// Exemplaires signes hors plateforme, remplaces compris.
+	SignedCopies []SignedCopy `json:"signed_copies"`
 }
 
 // AmendmentService sert les avenants, cote agence et cote portail.
@@ -359,6 +361,12 @@ func (s *AmendmentService) Get(ctx context.Context, id uuid.UUID, access Documen
 		return AmendmentDetail{}, fmt.Errorf("reponse du client : %w", err)
 	}
 
+	copies, err := listSignedCopies(ctx, s.q, db.ListSignedCopiesParams{AmendmentID: &id})
+	if err != nil {
+		return AmendmentDetail{}, err
+	}
+	out.SignedCopies = signedCopiesFor(copies, func(db.ListSignedCopiesRow) bool { return true })
+
 	return out, nil
 }
 
@@ -518,44 +526,61 @@ func (s *AmendmentService) Issue(ctx context.Context, id, actor uuid.UUID, acces
 		return AmendmentDetail{}, fmt.Errorf("ouverture de la transaction : %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	q := s.q.WithTx(tx)
 
+	if err := s.issueIn(ctx, s.q.WithTx(tx), id, actor, true); err != nil {
+		return AmendmentDetail{}, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return AmendmentDetail{}, fmt.Errorf("validation de la transaction : %w", err)
+	}
+	return s.Get(ctx, id, access)
+}
+
+// issueIn emet un brouillon dans la transaction de l'appelant. announce : le
+// client est prevenu par e-mail, ce qui exige un compte du portail. Faux pour
+// un avenant dont l'exemplaire signe arrive avec l'emission : rien ne part.
+// L'appelant a verifie budgets.read.
+func (s *AmendmentService) issueIn(ctx context.Context, q *db.Queries, id, actor uuid.UUID, announce bool) error {
 	m, err := q.LockAmendment(ctx, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return AmendmentDetail{}, domain.ErrNotFound
+			return domain.ErrNotFound
 		}
-		return AmendmentDetail{}, fmt.Errorf("verrou de l'avenant : %w", err)
+		return fmt.Errorf("verrou de l'avenant : %w", err)
 	}
 	if m.IssuedAt != nil {
-		return AmendmentDetail{}, ErrAmendmentIssued
+		return ErrAmendmentIssued
 	}
 	if m.AmountCents == nil {
-		return AmendmentDetail{}, domain.ErrValidation.WithDetails(map[string]any{"amount_cents": "Chiffrez l'avenant avant de l'émettre"})
+		return domain.ErrValidation.WithDetails(map[string]any{"amount_cents": "Chiffrez l'avenant avant de l'émettre"})
 	}
 	if strings.TrimSpace(m.Scope) == "" {
-		return AmendmentDetail{}, domain.ErrValidation.WithDetails(map[string]any{"scope": "Décrivez le périmètre avant d'émettre l'avenant"})
+		return domain.ErrValidation.WithDetails(map[string]any{"scope": "Décrivez le périmètre avant d'émettre l'avenant"})
 	}
 
 	about, err := q.GetAmendment(ctx, id)
 	if err != nil {
-		return AmendmentDetail{}, fmt.Errorf("lecture de l'avenant : %w", err)
+		return fmt.Errorf("lecture de l'avenant : %w", err)
 	}
-	recipients, err := q.ListPortalRecipientsOfProject(ctx, m.ProjectID)
-	if err != nil {
-		return AmendmentDetail{}, fmt.Errorf("comptes du portail : %w", err)
-	}
-	if len(recipients) == 0 {
-		return AmendmentDetail{}, ErrNoPortalRecipient
+	var recipients []db.ListPortalRecipientsOfProjectRow
+	if announce {
+		recipients, err = q.ListPortalRecipientsOfProject(ctx, m.ProjectID)
+		if err != nil {
+			return fmt.Errorf("comptes du portail : %w", err)
+		}
+		if len(recipients) == 0 {
+			return ErrNoPortalRecipient
+		}
 	}
 	numero, err := q.NextAmendmentNumero(ctx, m.ProjectID)
 	if err != nil {
-		return AmendmentDetail{}, fmt.Errorf("numero de l'avenant : %w", err)
+		return fmt.Errorf("numero de l'avenant : %w", err)
 	}
 
 	nonce := make([]byte, 16)
 	if _, err := crand.Read(nonce); err != nil {
-		return AmendmentDetail{}, fmt.Errorf("alea de l'avenant : %w", err)
+		return fmt.Errorf("alea de l'avenant : %w", err)
 	}
 	issuedAt := s.now().UTC().Truncate(time.Microsecond)
 	content := amendmentContent{
@@ -570,7 +595,7 @@ func (s *AmendmentService) Issue(ctx context.Context, id, actor uuid.UUID, acces
 	}
 	raw, err := content.encode()
 	if err != nil {
-		return AmendmentDetail{}, err
+		return err
 	}
 	sum := sha256.Sum256(raw)
 
@@ -578,31 +603,28 @@ func (s *AmendmentService) Issue(ctx context.Context, id, actor uuid.UUID, acces
 		ID: id, Numero: numero, Content: raw, ContentSha256: sum[:], IssuedAt: issuedAt, IssuedBy: &actor,
 	})
 	if err != nil {
-		return AmendmentDetail{}, fmt.Errorf("emission de l'avenant : %w", err)
+		return fmt.Errorf("emission de l'avenant : %w", err)
 	}
 	if n == 0 {
-		return AmendmentDetail{}, ErrAmendmentIssued
+		return ErrAmendmentIssued
 	}
 
-	if s.mailEnabled {
+	if announce && s.mailEnabled {
 		for _, rc := range recipients {
 			msg, err := mailer.AmendmentIssued(mailer.AcceptanceMail{
 				To: rc.Email, Firstname: rc.Firstname, ProjectName: about.ProjectName, Title: m.Title,
 				Numero: int(numero), URL: s.portalURL(id),
 			}, formatEuros(*m.AmountCents))
 			if err != nil {
-				return AmendmentDetail{}, err
+				return err
 			}
 			if err := enqueue(ctx, q, msg); err != nil {
-				return AmendmentDetail{}, err
+				return err
 			}
 		}
 	}
 
-	if err := tx.Commit(ctx); err != nil {
-		return AmendmentDetail{}, fmt.Errorf("validation de la transaction : %w", err)
-	}
-	return s.Get(ctx, id, access)
+	return nil
 }
 
 // Withdraw retire un avenant emis qui n'a pas recu de reponse : il ne vaut
@@ -727,6 +749,8 @@ type PortalAmendment struct {
 	Statements  *PortalAmendmentStatements `json:"statements"`
 	Decision    *PortalAmendmentDecision   `json:"decision"`
 	WithdrawnAt *time.Time                 `json:"withdrawn_at"`
+	// L'exemplaire signe hors plateforme en vigueur, s'il y en a un.
+	SignedCopy *PortalSignedCopy `json:"signed_copy"`
 }
 
 func portalAmendmentSummary(id uuid.UUID, numero *int32, title string, amount *int64, issuedAt *time.Time, outcome *string, decidedAt, withdrawnAt *time.Time) PortalAmendmentSummary {
@@ -809,6 +833,12 @@ func (s *AmendmentService) PortalGet(ctx context.Context, userID, id uuid.UUID) 
 	case !errors.Is(err, pgx.ErrNoRows):
 		return PortalAmendment{}, fmt.Errorf("reponse a l'avenant : %w", err)
 	}
+
+	copies, err := listSignedCopies(ctx, s.q, db.ListSignedCopiesParams{AmendmentID: &id})
+	if err != nil {
+		return PortalAmendment{}, err
+	}
+	out.SignedCopy = portalSignedCopyFor(copies, func(db.ListSignedCopiesRow) bool { return true })
 	return out, nil
 }
 

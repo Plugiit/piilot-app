@@ -40,6 +40,7 @@ type ProjectEvidence struct {
 	reservations []db.ListEvidenceAcceptanceReservationsRow
 	overrides    []db.ListEvidenceStageOverridesRow
 	amendments   []db.ListEvidenceAmendmentsRow
+	signed       []db.ListEvidenceSignedCopiesRow
 }
 
 // Filename est le nom propose au telechargement.
@@ -86,11 +87,16 @@ func (s *DocumentService) Evidence(ctx context.Context, projectID uuid.UUID) (Pr
 	if err != nil {
 		return ProjectEvidence{}, fmt.Errorf("lecture des avenants : %w", err)
 	}
+	signed, err := s.q.ListEvidenceSignedCopies(ctx, projectID)
+	if err != nil {
+		return ProjectEvidence{}, fmt.Errorf("lecture des exemplaires signes : %w", err)
+	}
 
 	return ProjectEvidence{
 		ProjectID: projectID, ProjectName: project.Name, ClientName: project.ClientName,
 		GeneratedAt: s.now(), versions: versions, acks: acks,
 		reports: reports, reminders: reminders, reservations: reservations, overrides: overrides, amendments: amendments,
+		signed: signed,
 	}, nil
 }
 
@@ -146,6 +152,32 @@ type evidenceAmendment struct {
 	AppliedAt   *time.Time `json:"applied_at"`
 	ReplacesID  *uuid.UUID `json:"replaces_id"`
 	Verified    bool       `json:"verified"`
+}
+
+// evidenceSignedCopy est un exemplaire signe hors plateforme dans le manifeste.
+type evidenceSignedCopy struct {
+	ID         uuid.UUID  `json:"id"`
+	UploadedAt time.Time  `json:"uploaded_at"`
+	VersionID  *uuid.UUID `json:"document_version_id"`
+	ReportID   *uuid.UUID `json:"acceptance_report_id"`
+	AmendID    *uuid.UUID `json:"amendment_id"`
+	// Empreinte de l'original que l'exemplaire signe.
+	OriginalSha256 string          `json:"original_sha256"`
+	Decision       *string         `json:"decision"`
+	Input          json.RawMessage `json:"input"`
+	SignedOn       string          `json:"signed_on"`
+	Channel        string          `json:"channel"`
+	Note           string          `json:"note"`
+	Filename       string          `json:"filename"`
+	Path           string          `json:"path"`
+	SizeBytes      int64           `json:"size_bytes"`
+	Sha256         string          `json:"sha256"`
+	UploaderEmail  string          `json:"uploader_email"`
+	UploaderName   string          `json:"uploader_name"`
+	ReplacesID     *uuid.UUID      `json:"replaces_id"`
+	ReplaceReason  string          `json:"replace_reason"`
+	Verified       bool            `json:"verified"`
+	Missing        bool            `json:"missing,omitempty"`
 }
 
 type evidenceReminder struct {
@@ -207,6 +239,12 @@ compte connecté.
   manquante, avec leur motif et leur auteur.
 - avenants/ : le contenu exact de chaque avenant émis ; son empreinte est
   dans le manifeste et dans la réponse du client.
+- exemplaires-signes/ : les exemplaires signés hors plateforme (papier,
+  e-mail, signature électronique tierce), déposés par l'agence à côté de
+  l'original, remplacés compris. Le manifeste (signed_copies) donne pour
+  chacun l'empreinte de l'original qu'il signe, la date de signature, le
+  canal de réception, qui l'a déposé et, pour un remplacement, le motif. Ce
+  ne sont pas des accusés du client : ils n'en portent ni la phrase ni l'IP.
 
 Vérifier un fichier : son empreinte SHA-256 doit être celle du manifeste et de
 l'accusé. Par exemple, sous macOS ou Linux :
@@ -313,12 +351,34 @@ func (s *DocumentService) WriteEvidence(w io.Writer, ev ProjectEvidence) error {
 		amendments = append(amendments, entry)
 	}
 
+	signed := make([]evidenceSignedCopy, 0, len(ev.signed))
+	for _, c := range ev.signed {
+		entry := evidenceSignedCopy{
+			ID: c.ID, UploadedAt: c.CreatedAt, VersionID: c.DocumentVersionID, ReportID: c.AcceptanceReportID,
+			AmendID: c.AmendmentID, OriginalSha256: hex.EncodeToString(c.OriginalSha256), Decision: c.Decision,
+			Input: json.RawMessage(c.Input), SignedOn: c.SignedOn.Format(dateLayout), Channel: c.Channel, Note: c.Note,
+			Filename: c.Filename, SizeBytes: c.SizeBytes, Sha256: hex.EncodeToString(c.Sha256),
+			UploaderEmail: c.UploaderEmail, UploaderName: c.UploaderName, ReplacesID: c.ReplacesID, ReplaceReason: c.ReplaceReason,
+			Path: fmt.Sprintf("exemplaires-signes/%s-%s", c.ID.String()[:8], c.Filename),
+		}
+		verified, err := s.copyEvidenceFile(zw, entry.Path, c.StorageKey, c.Sha256, c.CreatedAt)
+		if err != nil {
+			if !errors.Is(err, errEvidenceMissing) {
+				return err
+			}
+			entry.Missing = true
+		}
+		entry.Verified = verified
+		signed = append(signed, entry)
+	}
+
 	manifest := map[string]any{
 		"project":            map[string]any{"id": ev.ProjectID, "name": ev.ProjectName, "client": ev.ClientName},
 		"generated_at":       ev.GeneratedAt.UTC(),
 		"documents":          documents,
 		"acceptance_reports": reports,
 		"amendments":         amendments,
+		"signed_copies":      signed,
 	}
 
 	if err := writeEvidenceJSON(zw, "MANIFEST.json", manifest, ev.GeneratedAt); err != nil {

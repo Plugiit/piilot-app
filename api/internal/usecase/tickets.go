@@ -566,6 +566,9 @@ type CreateTicketInput struct {
 	// en est prevenue par e-mail. AuthorName nomme la personne dans l'e-mail.
 	FromPortal bool
 	AuthorName string
+	// Visible du client sans venir du portail : la reserve d'un PV signe hors
+	// plateforme, ouverte par l'admin d'apres l'exemplaire.
+	ClientVisible bool
 
 	// Ouvert par e-mail : la personne qui a ecrit, quand elle n'a pas de
 	// compte du portail, et l'e-mail d'origine, dans le fil duquel part
@@ -643,7 +646,7 @@ func (s *TicketService) createIn(ctx context.Context, q *db.Queries, in CreateTi
 		Priority:       in.Priority,
 		AssigneeID:     in.AssigneeID,
 		CreatedBy:      in.CreatedBy,
-		ClientVisible:  in.FromPortal,
+		ClientVisible:  in.FromPortal || in.ClientVisible,
 		RequesterEmail: nullableText(in.RequesterEmail),
 		RequesterName:  strings.TrimSpace(in.RequesterName),
 	})
