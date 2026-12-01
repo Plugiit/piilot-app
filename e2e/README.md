@@ -18,6 +18,7 @@ cassé la fait échouer.
 | Devis déposé et publié par l'agence, accepté par le client sur le portail | `tests/document.spec.ts` |
 | PV de recette émis, accepté avec une réserve, clos quand le ticket de la réserve est terminé, livrable validé par le PV | `tests/recette.spec.ts` |
 | Avenant rédigé depuis un ticket d'évolution, chiffré, accepté par le client, reporté sur le projet | `tests/avenant.spec.ts` |
+| Devis déjà signé déposé avec son exemplaire, vu par le client à côté de l'original ; PV émis avec son exemplaire signé, clos, livrable validé | `tests/exemplaire-signe.spec.ts` |
 
 ## Lancer
 
