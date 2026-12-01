@@ -80,15 +80,17 @@ func (s *Server) Gate(c fiber.Ctx) error {
 		return c.Status(http.StatusBadRequest).JSON(fiber.Map{"error": "invalid_request", "error_description": "Un message JSON-RPC, seul, attendu."})
 	}
 
-	// L'ecriture se refuse ici, en 403 insufficient_scope : Claude propose
-	// alors de reconnecter avec la portee manquante. L'outil le reverifie :
-	// c'est lui qui fait foi.
-	if method == "tools/call" && s.kinds[tool] && !caller.CanWrite() {
+	// Une portee manquante se refuse ici, en 403 insufficient_scope : Claude
+	// propose alors de reconnecter, et l'ecran de consentement la montre. Le
+	// defi garde ce que la connexion detient deja, pour qu'un nouveau
+	// consentement n'en retire rien. L'outil le reverifie : c'est lui qui
+	// fait foi.
+	if need := s.scopes[tool]; method == "tools/call" && need != "" && !caller.Has(need) {
 		c.Set(fiber.HeaderWWWAuthenticate, fmt.Sprintf(`Bearer error="insufficient_scope", scope=%q, resource_metadata=%q`,
-			usecase.ScopeRead+" "+usecase.ScopeWrite, s.cfg.ResourceMetadata))
+			stepUpScopes(caller.Scopes, need), s.cfg.ResourceMetadata))
 		return c.Status(http.StatusForbidden).JSON(fiber.Map{
 			"error":             "insufficient_scope",
-			"error_description": "L'outil " + tool + " modifie Piilot : autorisez les modifications.",
+			"error_description": "L'outil " + tool + " demande la portée " + need + " : " + scopeLabel(need) + ".",
 		})
 	}
 
@@ -135,6 +137,32 @@ func readCall(body []byte) (method, tool string, ok bool) {
 		return "", "", false
 	}
 	return method, tool, true
+}
+
+// stepUpScopes : ce qu'un nouveau consentement doit demander, la lecture, ce
+// que la connexion detient, et la portee manquante, dans l'ordre propose.
+func stepUpScopes(held []string, need string) string {
+	known := usecase.KnownScopes()
+	out := make([]string, 0, len(known))
+	for _, s := range known {
+		if s == usecase.ScopeRead || s == need || slices.Contains(held, s) {
+			out = append(out, s)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+// scopeLabel dit, dans les mots de l'ecran de consentement, ce qu'une
+// portee ouvre.
+func scopeLabel(scope string) string {
+	switch scope {
+	case usecase.ScopeWrite:
+		return "autorisez les modifications"
+	case usecase.ScopeSettings:
+		return "autorisez les réglages"
+	default:
+		return "reconnectez Claude"
+	}
 }
 
 func bearer(header string) (string, bool) {

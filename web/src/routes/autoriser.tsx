@@ -116,9 +116,9 @@ function Consent({ id, email, home }: { id: string; email: string; home: ReturnT
         request={request.data}
         email={email}
         pending={decide.isPending || decide.isSuccess}
-        onDecide={(approve, write) =>
+        onDecide={(approve, choice) =>
           decide.mutate(
-            { approve, scopes: decisionScopes(write) },
+            { approve, scopes: decisionScopes(choice) },
             {
               // Le navigateur repart vers Claude, avec le code ou le refus.
               onSuccess: (next) => window.location.assign(next),

@@ -32,19 +32,33 @@ import (
 // d'appel externe pendant une requete, pas de requete sortante vers une
 // adresse fournie par un inconnu.
 
-// Portees. L'ecriture comprend la lecture.
+// Portees. La lecture est toujours comprise ; l'ecriture et les reglages
+// s'accordent chacun a part, sur l'ecran de consentement.
 const (
-	ScopeRead  = "piilot:read"
+	ScopeRead = "piilot:read"
+	// ScopeWrite : gestion de projet, CRM, et les actions qui ecrivent au
+	// client (chacune confirmee).
 	ScopeWrite = "piilot:write"
+	// ScopeSettings : referentiels, modules et integrations, comptes et
+	// roles, RGPD et imports.
+	ScopeSettings = "piilot:settings"
 	// scopeOffline : Claude l'ajoute pour obtenir un jeton de renouvellement.
 	// Il n'est pas stocke : les autorisations en recoivent toujours un.
 	scopeOffline = "offline_access"
 )
 
-// OfferedScopes : les portees que Piilot propose aujourd'hui. L'ecriture n'y
-// entrera qu'avec ses outils : une autorisation donnee avant ne l'obtiendra que
-// par un nouveau consentement, jamais en silence.
-var OfferedScopes = []string{ScopeRead}
+// OfferedScopes : les portees que Piilot propose. Une portee n'y entre
+// qu'avec ses outils, et une autorisation donnee avant ne l'obtient que par
+// un nouveau consentement, jamais en silence : le renouvellement ne depasse
+// pas ce qui a ete accorde. Les reglages y entreront avec leurs outils.
+var OfferedScopes = []string{ScopeRead, ScopeWrite}
+
+// grantableScopes : les portees qui s'accordent en plus de la lecture, dans
+// l'ordre ou l'ecran les montre.
+var grantableScopes = []string{ScopeWrite, ScopeSettings}
+
+// KnownScopes : toutes les portees, proposees ou a venir, dans l'ordre.
+func KnownScopes() []string { return append([]string{ScopeRead}, grantableScopes...) }
 
 // ClaudePermission : le droit de connecter Claude a son compte.
 const ClaudePermission = "claude.connect"
@@ -645,8 +659,11 @@ type OAuthCaller struct {
 	ExpiresAt time.Time
 }
 
-// CanWrite dit si l'autorisation porte l'ecriture.
-func (c OAuthCaller) CanWrite() bool { return slices.Contains(c.Scopes, ScopeWrite) }
+// Has dit si l'autorisation porte cette portee. La lecture est toujours
+// portee.
+func (c OAuthCaller) Has(scope string) bool {
+	return scope == ScopeRead || slices.Contains(c.Scopes, scope)
+}
 
 // Authenticate dit au nom de qui un jeton d'acces appelle. Faux : jeton
 // inconnu, expire, revoque, emis pour une autre ressource, ou compte
@@ -779,9 +796,9 @@ func canonicalResource(raw string) string {
 	return u.String()
 }
 
-// parseScopes lit une liste de portees separees par des espaces. Vide :
-// lecture et ecriture, l'ecran de consentement permet de retirer l'ecriture.
-// La lecture est toujours comprise.
+// parseScopes lit une liste de portees separees par des espaces. Vide : tout
+// ce qui est propose, l'ecran de consentement permet d'en retirer. La lecture
+// est toujours comprise.
 func parseScopes(raw string) ([]string, bool) {
 	fields := strings.Fields(raw)
 	if len(fields) == 0 {
@@ -789,13 +806,13 @@ func parseScopes(raw string) ([]string, bool) {
 	}
 	out := []string{ScopeRead}
 	for _, f := range fields {
-		switch f {
-		case ScopeRead, scopeOffline:
-		case ScopeWrite:
+		switch {
+		case f == ScopeRead, f == scopeOffline:
+		case slices.Contains(grantableScopes, f):
 			// Demandee avant d'etre proposee : ignoree, l'ecran n'offre que
 			// ce qui existe.
-			if slices.Contains(OfferedScopes, ScopeWrite) && !slices.Contains(out, ScopeWrite) {
-				out = append(out, ScopeWrite)
+			if slices.Contains(OfferedScopes, f) && !slices.Contains(out, f) {
+				out = append(out, f)
 			}
 		default:
 			return nil, false
@@ -818,8 +835,10 @@ func intersect(asked, held []string) []string {
 // grantedScopes : ce que le compte accorde, borne par ce qui etait demande.
 func grantedScopes(requested, chosen []string) []string {
 	out := []string{ScopeRead}
-	if slices.Contains(requested, ScopeWrite) && slices.Contains(chosen, ScopeWrite) {
-		out = append(out, ScopeWrite)
+	for _, s := range grantableScopes {
+		if slices.Contains(requested, s) && slices.Contains(chosen, s) {
+			out = append(out, s)
+		}
 	}
 	return out
 }

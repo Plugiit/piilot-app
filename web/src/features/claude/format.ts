@@ -1,34 +1,49 @@
 import type { ClaudeAccount, ClaudeConnection } from '@/types/api'
 
-export type Scope = 'piilot:read' | 'piilot:write'
+export type Scope = 'piilot:read' | 'piilot:write' | 'piilot:settings'
 
 /** Ce que chaque portee laisse faire a Claude, dans les mots de l'ecran. */
 export const SCOPE_TEXT: Record<Scope, { label: string; detail: string }> = {
   'piilot:read': {
     label: 'Lire',
-    detail: 'Projets, tâches, jalons, tickets, livrables et votre temps, avec les droits de votre compte.',
+    detail:
+      'Projets, tâches, jalons, tickets, livrables, documents, clients et votre temps, avec les droits de votre compte.',
   },
   'piilot:write': {
     label: 'Modifier',
-    detail: 'Créer, modifier et supprimer projets, tâches, jalons, saisies de temps et pièces jointes.',
+    detail:
+      'Gestion de projet et CRM : créer et modifier projets, équipes, tâches, jalons, temps, tickets, brouillons de documents, de PV et d’avenants, clients, contacts et interactions. Ce qui atteint le client (statut d’un de ses tickets, projet montré sur son portail, temps rendu visible) attend votre accord à chaque fois.',
+  },
+  'piilot:settings': {
+    label: 'Régler',
+    detail:
+      'Référentiels, modules et intégrations (secrets compris, jamais relus), comptes et rôles, RGPD et imports. Claude ne touche jamais à votre propre compte ni à votre rôle.',
   },
 }
 
 /** Ce que Claude ne fait jamais, quelles que soient les portees. */
 export const NEVER = [
-  'Écrire ou envoyer un e-mail à un client',
-  'Publier sur le portail client : livrable, réponse à un ticket, fichier partagé',
-  'Lancer une mise à jour de site',
-  'Gérer les comptes, les rôles ou les réglages',
+  'Écrire au client sans votre accord explicite, envoi par envoi',
+  'Supprimer quoi que ce soit',
+  'Lancer une mise à jour de site ou de Piilot',
+  'Lire un secret, ni modifier votre propre compte, votre rôle ou ses permissions',
 ]
 
 export function scopesLabel(scopes: readonly string[]): string {
-  return scopes.includes('piilot:write') ? 'Lecture et modifications' : 'Lecture seule'
+  const write = scopes.includes('piilot:write')
+  const settings = scopes.includes('piilot:settings')
+  if (write && settings) return 'Lecture, modifications et réglages'
+  if (write) return 'Lecture et modifications'
+  if (settings) return 'Lecture et réglages'
+  return 'Lecture seule'
 }
 
-/** Les portees envoyees a la decision : la lecture toujours, l'ecriture si cochee. */
-export function decisionScopes(write: boolean): Scope[] {
-  return write ? ['piilot:read', 'piilot:write'] : ['piilot:read']
+/** Les portees envoyees a la decision : la lecture toujours, le reste si coche. */
+export function decisionScopes(choice: { write: boolean; settings: boolean }): Scope[] {
+  const scopes: Scope[] = ['piilot:read']
+  if (choice.write) scopes.push('piilot:write')
+  if (choice.settings) scopes.push('piilot:settings')
+  return scopes
 }
 
 export type ClaudeCard =

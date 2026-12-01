@@ -14,6 +14,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 	"github.com/google/uuid"
 
+	"github.com/plugiit/piilot-app/api/internal/claude"
 	"github.com/plugiit/piilot-app/api/internal/domain"
 	"github.com/plugiit/piilot-app/api/internal/middleware"
 	"github.com/plugiit/piilot-app/api/internal/usecase"
@@ -181,11 +182,34 @@ func (h *Audit) Middleware(c fiber.Ctx) error {
 		return err
 	}
 
-	rule, ok := auditRules[key]
-	if !ok || status >= 400 {
+	if status >= 400 {
 		return err
 	}
 
+	// Une modification faite par Claude s'ecrit toujours, meme sur une route
+	// que la table ne nomme pas : ce qu'on a confie a Claude doit se relire.
+	tool, client, grant, viaClaude := claude.Origin(c)
+	viaClaude = viaClaude && c.Method() != fiber.MethodGet && c.Method() != fiber.MethodHead
+
+	rule, ok := auditRules[key]
+	if ok && !h.recordRule(c, rule, viaClaude, tool) {
+		ok = false
+	}
+	if !ok && viaClaude {
+		h.record(c, usecase.AuditEntry{
+			ActorID: actorOf(c), Action: "claude.tool_write", TargetType: "claude_tool", TargetID: tool,
+			Details: map[string]any{
+				"route": strings.Clone(key), "id": strings.Clone(c.Params("id")),
+				"client": client, "connection": grant.String(),
+			},
+		})
+	}
+	return err
+}
+
+// recordRule ecrit ce qu'une regle de la table decrit. Faux quand la regle
+// ne s'applique pas a cette requete (onlyIf).
+func (h *Audit) recordRule(c fiber.Ctx, rule auditRule, viaClaude bool, tool string) bool {
 	details := map[string]any{}
 	if len(rule.fields) > 0 || len(rule.onlyIf) > 0 {
 		var body map[string]any
@@ -198,7 +222,7 @@ func (h *Audit) Middleware(c fiber.Ctx) error {
 				}
 			}
 			if !present {
-				return err
+				return false
 			}
 		}
 		for _, f := range rule.fields {
@@ -206,6 +230,9 @@ func (h *Audit) Middleware(c fiber.Ctx) error {
 				details[f] = v
 			}
 		}
+	}
+	if viaClaude {
+		details["claude_tool"] = tool
 	}
 	if rule.query {
 		args := c.Queries()
@@ -222,7 +249,7 @@ func (h *Audit) Middleware(c fiber.Ctx) error {
 	h.record(c, usecase.AuditEntry{
 		ActorID: actorOf(c), Action: rule.action, TargetType: rule.target, TargetID: paramOf(c, rule.param), Details: details,
 	})
-	return err
+	return true
 }
 
 // login ecrit les connexions et leurs echecs, avec l'adresse tentee — jamais

@@ -6,6 +6,12 @@ import type { OAuthConsent } from '@/types/api'
 
 import { NEVER, SCOPE_TEXT } from './format'
 
+/** Les portees cochees en plus de la lecture. */
+export interface ScopeChoice {
+  write: boolean
+  settings: boolean
+}
+
 /**
  * Le consentement a une connexion de Claude.
  *
@@ -23,10 +29,14 @@ export function ConsentForm({
   request: OAuthConsent
   email: string
   pending: boolean
-  onDecide: (approve: boolean, write: boolean) => void
+  onDecide: (approve: boolean, choice: ScopeChoice) => void
 }) {
   const asksWrite = request.scopes.includes('piilot:write')
+  const asksSettings = request.scopes.includes('piilot:settings')
   const [write, setWrite] = useState(asksWrite)
+  // Les reglages touchent aux comptes, aux droits et aux secrets : ils ne
+  // s'accordent qu'en cochant, jamais par defaut.
+  const [settings, setSettings] = useState(false)
 
   return (
     <div className="flex flex-col gap-5">
@@ -66,7 +76,16 @@ export function ConsentForm({
             checked={write}
             onChange={setWrite}
             label={SCOPE_TEXT['piilot:write'].label}
-            detail={`${SCOPE_TEXT['piilot:write'].detail} Les suppressions sont signalées à Claude comme irréversibles : il vous demande votre accord, sauf si vous les avez toujours autorisées.`}
+            detail={SCOPE_TEXT['piilot:write'].detail}
+          />
+        )}
+        {asksSettings && (
+          <ScopeLine
+            id="scope-settings"
+            checked={settings}
+            onChange={setSettings}
+            label={SCOPE_TEXT['piilot:settings'].label}
+            detail={`${SCOPE_TEXT['piilot:settings'].detail} Claude vous demande votre accord avant chaque geste sensible. Un secret que vous lui dictez part chez Anthropic.`}
           />
         )}
       </fieldset>
@@ -81,10 +100,21 @@ export function ConsentForm({
       </div>
 
       <div className="grid grid-cols-2 gap-2">
-        <Button type="button" size="lg" variant="outline" disabled={pending} onClick={() => onDecide(false, false)}>
+        <Button
+          type="button"
+          size="lg"
+          variant="outline"
+          disabled={pending}
+          onClick={() => onDecide(false, { write: false, settings: false })}
+        >
           Refuser
         </Button>
-        <Button type="button" size="lg" disabled={pending} onClick={() => onDecide(true, write)}>
+        <Button
+          type="button"
+          size="lg"
+          disabled={pending}
+          onClick={() => onDecide(true, { write: asksWrite && write, settings: asksSettings && settings })}
+        >
           {pending ? 'Un instant…' : 'Autoriser'}
         </Button>
       </div>

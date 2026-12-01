@@ -13084,7 +13084,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "piilot:read, piilot:write, offline_access. Vide : lecture et écriture."
+            "description": "piilot:read, piilot:write, piilot:settings, offline_access. Vide : tout ce qui est propose, l'ecran de consentement permet d'en retirer."
           },
           {
             "name": "resource",
@@ -13289,7 +13289,7 @@
           "claude"
         ],
         "summary": "Serveur MCP",
-        "description": "Streamable HTTP sans état, réponses JSON. Un message JSON-RPC par requête : les lots sont refusés. Chaque outil rappelle la route REST de l'interface au nom du compte, avec ses permissions. Sans jeton valable : 401 et WWW-Authenticate (resource_metadata, scope). Outil d'écriture avec un jeton en lecture seule : 403 insufficient_scope. Exige claude.connect. 120 appels par minute et par connexion.",
+        "description": "Streamable HTTP sans état, réponses JSON. Un message JSON-RPC par requête : les lots sont refusés. Chaque outil rappelle la route REST de l'interface au nom du compte, avec ses permissions. Sans jeton valable : 401 et WWW-Authenticate (resource_metadata, scope). Outil dont la portée manque au jeton (piilot:write ou piilot:settings) : 403 insufficient_scope, le défi garde les portées détenues et ajoute la manquante. Chaque écriture réussie s'inscrit au journal d'audit (claude.tool_write, ou l'action de la route avec l'outil en détail). Exige claude.connect. 120 appels par minute et par connexion.",
         "operationId": "mcp",
         "security": [
           {
@@ -13481,7 +13481,7 @@
           "auth"
         ],
         "summary": "Accepter ou refuser la connexion de Claude",
-        "description": "Une seule décision par demande, depuis le navigateur qui l'a lancée (cookie piilot_oauth) et l'origine de l'écran de consentement. La lecture est toujours accordée ; l'écriture seulement si elle était demandée et cochée. Exige claude.connect.",
+        "description": "Une seule décision par demande, depuis le navigateur qui l'a lancée (cookie piilot_oauth) et l'origine de l'écran de consentement. La lecture est toujours accordée ; l'écriture et les réglages, chacun seulement s'il était demandé et coché. Exige claude.connect.",
         "operationId": "decideOAuthRequest",
         "security": [
           {
@@ -13507,7 +13507,8 @@
                       "type": "string",
                       "enum": [
                         "piilot:read",
-                        "piilot:write"
+                        "piilot:write",
+                        "piilot:settings"
                       ]
                     }
                   }
@@ -27782,7 +27783,8 @@
             "examples": [
               [
                 "piilot:read",
-                "piilot:write"
+                "piilot:write",
+                "piilot:settings"
               ]
             ]
           },
@@ -27983,7 +27985,8 @@
               "type": "string",
               "enum": [
                 "piilot:read",
-                "piilot:write"
+                "piilot:write",
+                "piilot:settings"
               ]
             }
           },
@@ -28023,7 +28026,8 @@
               "type": "string",
               "enum": [
                 "piilot:read",
-                "piilot:write"
+                "piilot:write",
+                "piilot:settings"
               ]
             }
           },

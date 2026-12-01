@@ -9,7 +9,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/url"
-	"slices"
 	"strings"
 	"testing"
 
@@ -74,7 +73,7 @@ func consent(t *testing.T, svc *usecase.OAuthService, client, redirect string, p
 // approve consent et rend le code recu par le client.
 func approve(t *testing.T, svc *usecase.OAuthService, userID uuid.UUID, client, redirect string, p pkce, scopes ...string) string {
 	t.Helper()
-	id, browser := consent(t, svc, client, redirect, p, "piilot:read piilot:write offline_access")
+	id, browser := consent(t, svc, client, redirect, p, "piilot:read piilot:write piilot:settings offline_access")
 	back, err := svc.Decide(context.Background(), id, userID, browser, usecase.OAuthDecision{Approve: true, Scopes: scopes}, "203.0.113.7", "test")
 	if err != nil {
 		t.Fatalf("decision : %v", err)
@@ -148,12 +147,13 @@ func TestConnexionDeClaudeDeBoutEnBout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("echange : %v", err)
 	}
-	if tokens.TokenType != "Bearer" || tokens.Scope != strings.Join(usecase.OfferedScopes, " ") || tokens.ExpiresIn != 3600 {
+	// Les reglages ne sont accordes que demandes et coches.
+	if tokens.TokenType != "Bearer" || tokens.Scope != "piilot:read piilot:write" || tokens.ExpiresIn != 3600 {
 		t.Fatalf("reponse : %+v", tokens)
 	}
 
 	caller, ok := authenticated(t, svc, tokens.AccessToken)
-	if !ok || caller.UserID != userID || caller.CanWrite() != slices.Contains(usecase.OfferedScopes, usecase.ScopeWrite) || caller.Client != "Claude" {
+	if !ok || caller.UserID != userID || !caller.Has(usecase.ScopeWrite) || caller.Has(usecase.ScopeSettings) || caller.Client != "Claude" {
 		t.Fatalf("appelant : %+v %v", caller, ok)
 	}
 	conns, err := svc.Connections(ctx, userID)
@@ -287,16 +287,36 @@ func TestEcritureDecocheeLectureSeule(t *testing.T) {
 	if tokens.Scope != "piilot:read" {
 		t.Fatalf("portee : %q", tokens.Scope)
 	}
-	if caller, ok := authenticated(t, svc, tokens.AccessToken); !ok || caller.CanWrite() {
+	if caller, ok := authenticated(t, svc, tokens.AccessToken); !ok || caller.Has(usecase.ScopeWrite) || caller.Has(usecase.ScopeSettings) {
 		t.Fatalf("lecture seule attendue : %+v", caller)
 	}
 	// Un renouvellement ne s'elargit pas : la portee en trop est ignoree, la
-	// connexion continue.
+	// connexion continue. Seul un nouveau consentement l'accorde.
 	wider, err := svc.Token(context.Background(), usecase.TokenParams{
-		GrantType: "refresh_token", ClientID: claudeAI, RefreshToken: tokens.RefreshToken, Scope: "piilot:read piilot:write",
+		GrantType: "refresh_token", ClientID: claudeAI, RefreshToken: tokens.RefreshToken, Scope: "piilot:read piilot:write piilot:settings",
 	})
 	if err != nil || wider.Scope != "piilot:read" {
 		t.Fatalf("renouvellement elargi : %+v %v", wider, err)
+	}
+}
+
+// Une portee qui n'est pas encore proposee n'est pas accordee, meme demandee
+// et cochee : les reglages attendent leurs outils.
+func TestUnePorteeNonProposeeNEstPasAccordee(t *testing.T) {
+	svc, _, pool := newOAuth(t)
+	userID, _ := createUser(t, pool, "admin")
+	p := newPKCE(t)
+	code := approve(t, svc, userID, claudeAI, claudeAIReturn, p, "piilot:read", "piilot:settings")
+	tokens, err := exchange(svc, claudeAI, claudeAIReturn, code, p.verifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tokens.Scope != "piilot:read" {
+		t.Fatalf("portee : %q", tokens.Scope)
+	}
+	caller, ok := authenticated(t, svc, tokens.AccessToken)
+	if !ok || caller.Has(usecase.ScopeWrite) || caller.Has(usecase.ScopeSettings) {
+		t.Fatalf("lecture seule attendue : %+v", caller)
 	}
 }
 

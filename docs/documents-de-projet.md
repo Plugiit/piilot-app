@@ -950,8 +950,10 @@ combien de temps, et le refus d'effacement.
   `piilot.evidence_purge`, posé par l'effacement RGPD et la purge probatoire.
   L'effacement revérifie la conservation à son exécution, pour un accusé
   arrivé pendant le délai de rétractation.
-- Pas de nouvelle surface publique : aucune route sous `/public`, et aucun
-  outil d'écriture côté connecteur Claude (D14).
+- Pas de nouvelle surface publique : aucune route sous `/public`. Les outils
+  du connecteur Claude (D14) rappellent les routes de l'agence ci-dessus, sans
+  chemin à part ni garde de moins : dépôt et brouillons d'abord, publication
+  et émission confirmées par l'utilisateur ensuite.
 
 ---
 
