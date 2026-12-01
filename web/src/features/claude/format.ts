@@ -12,7 +12,7 @@ export const SCOPE_TEXT: Record<Scope, { label: string; detail: string }> = {
   'piilot:write': {
     label: 'Modifier',
     detail:
-      'Gestion de projet et CRM : créer et modifier projets, équipes, tâches, jalons, temps, tickets, brouillons de documents, de PV et d’avenants, clients, contacts et interactions. Ce qui atteint le client (statut d’un de ses tickets, projet montré sur son portail, temps rendu visible) attend votre accord à chaque fois.',
+      'Gestion de projet et CRM : créer, modifier et supprimer projets, tâches, jalons, temps, tickets, documents, PV, avenants, clients et contacts. Et, avec votre accord à chaque fois, ce qui atteint le client : répondre à un ticket ou changer son statut, déposer un livrable, publier un document, émettre un PV ou un avenant, envoyer un rapport, montrer un projet ou du temps sur son portail.',
   },
   'piilot:settings': {
     label: 'Régler',
@@ -24,9 +24,9 @@ export const SCOPE_TEXT: Record<Scope, { label: string; detail: string }> = {
 /** Ce que Claude ne fait jamais, quelles que soient les portees. */
 export const NEVER = [
   'Écrire au client sans votre accord explicite, envoi par envoi',
-  'Supprimer un projet, une tâche, un client ou un document',
   'Lancer une mise à jour de site ou de Piilot',
   'Lire un secret, ni modifier votre propre compte, votre rôle ou ses permissions',
+  'Faire ce que votre rôle ne vous permet pas',
 ]
 
 export function scopesLabel(scopes: readonly string[]): string {

@@ -325,7 +325,7 @@ func TestLeRappelNOuvreQueLesRoutesDeclarees(t *testing.T) {
 	s, _ := newTestServer(stubAuth{})
 	s.SetRouter(func(*fasthttp.RequestCtx) {})
 	_, err := s.call(context.Background(), &session{caller: caller(usecase.ScopeRead)},
-		request{route: route{http.MethodDelete, "/api/v1/admin/projects/{id}"}, ids: []uuid.UUID{uuid.New()}})
+		request{route: route{http.MethodPost, "/api/v1/admin/system/update"}})
 	if !errors.Is(err, errRouteNotAllowed) {
 		t.Fatalf("erreur %v, attendu errRouteNotAllowed", err)
 	}

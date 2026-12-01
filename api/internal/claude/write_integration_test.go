@@ -93,6 +93,8 @@ func newEnv(t *testing.T) *env {
 		Documents:   handler.NewDocuments(usecase.NewDocumentService(pool, files, maxFile, nil, time.Hour)),
 		Services:    handler.NewServices(usecase.NewServiceService(pool)),
 		SidebarApps: handler.NewSidebarApps(usecase.NewSidebarAppService(pool, files)),
+		Tickets:     handler.NewTickets(usecase.NewTicketService(pool, nil)),
+		Amendments:  handler.NewAmendments(usecase.NewAmendmentService(pool, nil)),
 		Claude:      server,
 	})
 	server.SetRouter(app.Handler())
@@ -354,5 +356,75 @@ func TestLesReglagesExigentLeurPorteeEtLeRole(t *testing.T) {
 	team := e.connect(t, teamID, usecase.ScopeRead, usecase.ScopeSettings)
 	if _, failure := call(t, team, "create_sidebar_app", map[string]any{"name": "Outil", "url": "https://outil.example.test"}); !strings.Contains(failure, "FORBIDDEN") {
 		t.Fatalf("refus de permission attendu, lu %q", failure)
+	}
+}
+
+// Un envoi au client ne part qu'avec confirm ; une suppression s'inscrit au
+// journal sous son action, avec l'outil ; un envoi que le role ne permet pas
+// est refuse par la route.
+func TestLesEnvoisEtSuppressionsSontConfirmesEtJournalises(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	memberID := e.user(t, "team")
+	writer := e.connect(t, memberID, usecase.ScopeRead, usecase.ScopeWrite)
+
+	project, failure := call(t, writer, "create_project", map[string]any{"name": "Envois via Claude", "client_name": "Client Claude " + uuid.NewString()[:8]})
+	if failure != "" {
+		t.Fatalf("projet : %s", failure)
+	}
+	projectID := project["id"].(string)
+	t.Cleanup(func() {
+		var clientID uuid.UUID
+		_ = e.pool.QueryRow(context.Background(), `SELECT client_id FROM projects WHERE id = $1`, projectID).Scan(&clientID)
+		_, _ = e.pool.Exec(context.Background(), `DELETE FROM projects WHERE id = $1`, projectID)
+		_, _ = e.pool.Exec(context.Background(), `DELETE FROM clients WHERE id = $1`, clientID)
+	})
+
+	ticket, failure := call(t, writer, "create_ticket", map[string]any{
+		"project_id": projectID, "subject": "Ajouter une page", "tracker": "evolution", "priority": "normal",
+	})
+	if failure != "" {
+		t.Fatalf("ticket : %s", failure)
+	}
+	if _, failure := call(t, writer, "reply_to_ticket", map[string]any{"ticket_id": ticket["id"], "body": "Bien reçu."}); failure == "" {
+		t.Fatal("une reponse au client sans confirm ne doit pas partir")
+	}
+	if _, failure := call(t, writer, "reply_to_ticket", map[string]any{"ticket_id": ticket["id"], "body": "Bien reçu.", "confirm": true}); failure != "" {
+		t.Fatalf("reponse : %s", failure)
+	}
+	var public, total int
+	_ = e.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE NOT is_internal), count(*) FROM ticket_messages WHERE ticket_id = $1`, ticket["id"]).Scan(&public, &total)
+	if public != 1 || total != 1 {
+		t.Fatalf("messages : %d publics sur %d", public, total)
+	}
+
+	task, failure := call(t, writer, "create_task", map[string]any{"project_id": projectID, "title": "A supprimer"})
+	if failure != "" {
+		t.Fatalf("tache : %s", failure)
+	}
+	if _, failure := call(t, writer, "delete_task", map[string]any{"task_id": task["id"]}); failure != "" {
+		t.Fatalf("suppression : %s", failure)
+	}
+	var deleted, replied int
+	_ = e.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE actor_id = $1 AND action = 'task.deleted' AND target_id = $2 AND details->>'claude_tool' = 'delete_task'`, memberID, task["id"]).Scan(&deleted)
+	_ = e.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE actor_id = $1 AND action = 'claude.tool_write' AND target_id = 'reply_to_ticket'`, memberID).Scan(&replied)
+	if deleted != 1 || replied != 1 {
+		t.Fatalf("journal : suppression %d, reponse %d", deleted, replied)
+	}
+
+	// L'equipe prepare l'avenant, mais l'emettre demande budgets.read, que
+	// son role n'a pas : la route refuse, l'avenant reste un brouillon.
+	teamID := e.user(t, "team")
+	team := e.connect(t, teamID, usecase.ScopeRead, usecase.ScopeWrite)
+	amendment, failure := call(t, team, "create_amendment", map[string]any{"ticket_id": ticket["id"]})
+	if failure != "" {
+		t.Fatalf("avenant : %s", failure)
+	}
+	if _, failure := call(t, team, "issue_amendment", map[string]any{"amendment_id": amendment["id"], "confirm": true}); !strings.Contains(failure, "FORBIDDEN") {
+		t.Fatalf("refus de permission attendu, lu %q", failure)
+	}
+	var issued *time.Time
+	if err := e.pool.QueryRow(ctx, `SELECT issued_at FROM project_amendments WHERE id = $1`, amendment["id"]).Scan(&issued); err != nil || issued != nil {
+		t.Fatalf("avenant emis malgre le refus : %v %v", issued, err)
 	}
 }

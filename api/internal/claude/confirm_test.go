@@ -10,6 +10,7 @@ import (
 // du portail qui apparait). Chacun exige confirm.
 var mustConfirm = []string{
 	"update_report_settings", "set_report_recipients", "set_project_maintenance", "update_maintenance_plan",
+	"validate_report", "update_report_editorial", "delete_project", "delete_file",
 }
 
 func TestLesDetoursVersLeClientExigentConfirm(t *testing.T) {
