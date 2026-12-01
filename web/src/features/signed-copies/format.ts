@@ -18,7 +18,7 @@ export const SIGNED_CHANNEL_ORDER: SignedCopyChannel[] = ['email', 'courrier', '
 const RECEIVED: Record<SignedCopyChannel, string> = {
   email: 'reçu par e-mail',
   courrier: 'reçu par courrier',
-  signature_electronique: 'signé électroniquement hors de Piilot',
+  signature_electronique: 'par signature électronique hors de Piilot',
   autre: 'reçu hors de Piilot',
 }
 

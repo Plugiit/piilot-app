@@ -311,15 +311,22 @@ function SignedAction({ doc, draft }: { doc: ProjectDocumentDetail; draft: Docum
           }
 
   return (
-    <SignedCopyDialog
-      trigger={copy.trigger}
-      title={copy.title}
-      description={copy.description}
-      submitLabel={copy.submit}
-      success={copy.success}
-      minDate={draft === undefined && target.published_at !== null ? dayOf(target.published_at) : undefined}
-      onSubmit={(values) => sign.mutateAsync({ versionId: target.id, values })}
-    />
+    <section aria-label="Exemplaire signé" className="flex flex-col items-start gap-2 rounded-[12px] border p-3">
+      <p className="text-muted-foreground text-[13px]">
+        {accepted
+          ? 'Le client a aussi renvoyé cette version signée ? Joignez l’exemplaire à son acceptation.'
+          : 'Le client l’a signé hors de Piilot, par e-mail ou par courrier ? Déposez l’exemplaire : il vaut son acceptation.'}
+      </p>
+      <SignedCopyDialog
+        trigger={copy.trigger}
+        title={copy.title}
+        description={copy.description}
+        submitLabel={copy.submit}
+        success={copy.success}
+        minDate={draft === undefined && target.published_at !== null ? dayOf(target.published_at) : undefined}
+        onSubmit={(values) => sign.mutateAsync({ versionId: target.id, values })}
+      />
+    </section>
   )
 }
 
