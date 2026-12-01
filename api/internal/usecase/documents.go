@@ -766,7 +766,7 @@ func (s *DocumentService) Get(ctx context.Context, documentID uuid.UUID, access 
 			entry.Acknowledgements = []DocumentAcknowledgement{}
 		}
 		versionID := v.ID
-		entry.SignedCopies = signedCopiesFor(copies, func(r db.ListSignedCopiesRow) bool {
+		entry.SignedCopies = signedCopiesFor(copies, access.restricted(doc.Kind), func(r db.ListSignedCopiesRow) bool {
 			return r.DocumentVersionID != nil && *r.DocumentVersionID == versionID
 		})
 		out.Versions = append(out.Versions, entry)
@@ -1251,8 +1251,9 @@ func cleanDocumentTitle(raw string) (string, error) {
 // --- Conservation -------------------------------------------------------------
 
 // PurgeEvidence retire l'identite des accuses plus vieux que la duree de
-// conservation, et les adresses des relances de PV. Ce qui prouve reste :
-// empreinte, date, decision, phrase, nombre de destinataires.
+// conservation, les adresses des relances de PV, et l'identite du salarie qui
+// a depose un exemplaire signe. Ce qui prouve reste : empreinte, date,
+// decision, phrase, nombre de destinataires, fichier signe.
 func (s *DocumentService) PurgeEvidence(ctx context.Context) (int64, error) {
 	if s.retention <= 0 {
 		return 0, nil
@@ -1277,10 +1278,17 @@ func (s *DocumentService) PurgeEvidence(ctx context.Context) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("anonymisation des relances : %w", err)
 	}
+	uploaders, err := q.PurgeSignedCopyUploaders(ctx, cutoff)
+	if err != nil {
+		return 0, fmt.Errorf("anonymisation des exemplaires signes : %w", err)
+	}
+	reminders += uploaders
 
 	// Des compteurs seulement : le journal est en ajout seul.
 	if n+reminders > 0 {
-		details, err := json.Marshal(map[string]any{"acknowledgements": n, "reminders": reminders, "cutoff": cutoff})
+		details, err := json.Marshal(map[string]any{
+			"acknowledgements": n, "reminders": reminders - uploaders, "signed_copies": uploaders, "cutoff": cutoff,
+		})
 		if err != nil {
 			return 0, fmt.Errorf("details de l'audit : %w", err)
 		}

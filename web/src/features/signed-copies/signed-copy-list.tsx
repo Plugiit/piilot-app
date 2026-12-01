@@ -61,12 +61,16 @@ export function SignedCopyList({
             {replaced.map((copy) => (
               <li key={copy.id} className="flex flex-col gap-0.5 rounded-[10px] border border-dashed p-2.5">
                 <span className="[overflow-wrap:anywhere]">
-                  {copy.filename} · déposé par {copy.uploader_name} le {formatDateTime(copy.uploaded_at)}
+                  {copy.filename !== '' && `${copy.filename} · `}déposé par {copy.uploader_name} le{' '}
+                  {formatDateTime(copy.uploaded_at)}
                 </span>
                 <span>
-                  Remplacé le {copy.replaced_at !== null && formatDateTime(copy.replaced_at)} : {copy.replaced_reason}
+                  Remplacé le {copy.replaced_at !== null && formatDateTime(copy.replaced_at)}
+                  {copy.replaced_reason !== '' && ` : ${copy.replaced_reason}`}
                 </span>
-                {!restricted && (
+                {/* Remplace, il a pu etre la piece d'un autre client : seul
+                    documents.manage l'ouvre encore. */}
+                {!restricted && canManage && (
                   <a
                     href={signedCopyFileUrl(copy.id)}
                     className="hover:text-foreground focus-visible:ring-ring self-start rounded underline focus-visible:ring-2 focus-visible:outline-none"
@@ -107,13 +111,16 @@ function CopyCard({ copy, restricted, canManage }: { copy: SignedCopy; restricte
         {copy.complement && ', en complément de la décision déjà enregistrée'}.
       </p>
       <p className="text-muted-foreground [overflow-wrap:anywhere]">
-        {copy.filename} · {fileSize(copy.size_bytes)} ·{' '}
+        {copy.filename !== '' && `${copy.filename} · `}
+        {fileSize(copy.size_bytes)} ·{' '}
         <code className="font-mono text-[12px]" title={copy.sha256}>
           SHA-256 {shortHash(copy.sha256)}…
         </code>
       </p>
       {copy.replaces_id !== null && (
-        <p className="text-muted-foreground">Remplace un fichier déposé par erreur : {copy.replace_reason}</p>
+        <p className="text-muted-foreground">
+          Remplace un fichier déposé par erreur{copy.replace_reason !== '' && ` : ${copy.replace_reason}`}
+        </p>
       )}
       {copy.note !== '' && <p className="whitespace-pre-line [overflow-wrap:anywhere]">{copy.note}</p>}
       {canManage && !restricted && <ReplaceDialog copy={copy} />}

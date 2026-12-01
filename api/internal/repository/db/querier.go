@@ -1574,6 +1574,11 @@ type Querier interface {
 	// avance le filigrane d'autant : au-dela, rien ne manque.
 	PurgeBotEvents(ctx context.Context, before time.Time) (int64, error)
 	PurgeExpiredDiscordLinkCodes(ctx context.Context) (int64, error)
+	// Au-dela de la duree de conservation, l'exemplaire garde ce qu'il prouve
+	// (fichier, empreintes, dates, decision) et perd l'identite du salarie qui
+	// l'a depose, comme un accuse perd celle du client. A lancer dans une
+	// transaction qui declare piilot.evidence_purge.
+	PurgeSignedCopyUploaders(ctx context.Context, cutoff time.Time) (int64, error)
 	// Met un import en file. Seuls un import depose, ou une simulation terminee
 	// dont le fichier est encore la, peuvent partir : jamais un import en cours.
 	// Les compteurs repartent de zero, le rapport precedent est efface a part.
@@ -1716,7 +1721,9 @@ type Querier interface {
 	// Client : les rapports mensuels de ses projets.
 	RgpdClientReports(ctx context.Context, arg RgpdClientReportsParams) ([]RgpdClientReportsRow, error)
 	// Client : les exemplaires signes deposes sur ses projets, empreintes
-	// comprises. Un exemplaire remplace garde sa ligne, sans son nom de fichier.
+	// comprises, sans l'identite du salarie qui les a deposes ni le motif d'un
+	// remplacement (il peut nommer un autre client). Un exemplaire remplace a pu
+	// etre le fichier d'un autre client : il se reduit a ce qui le situe.
 	RgpdClientSignedCopies(ctx context.Context, arg RgpdClientSignedCopiesParams) ([]RgpdClientSignedCopiesRow, error)
 	// Client : les passages d'etape de ses projets faits malgre un manque.
 	RgpdClientStageOverrides(ctx context.Context, arg RgpdClientStageOverridesParams) ([]RgpdClientStageOverridesRow, error)

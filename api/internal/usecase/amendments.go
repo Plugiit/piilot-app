@@ -365,7 +365,7 @@ func (s *AmendmentService) Get(ctx context.Context, id uuid.UUID, access Documen
 	if err != nil {
 		return AmendmentDetail{}, err
 	}
-	out.SignedCopies = signedCopiesFor(copies, func(db.ListSignedCopiesRow) bool { return true })
+	out.SignedCopies = signedCopiesFor(copies, !access.Commercial, func(db.ListSignedCopiesRow) bool { return true })
 
 	return out, nil
 }

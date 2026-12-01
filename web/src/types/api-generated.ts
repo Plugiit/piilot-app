@@ -5073,7 +5073,7 @@ export interface paths {
         };
         /**
          * Telecharger un exemplaire signe
-         * @description Remplaces compris. L'exemplaire d'un devis, d'un contrat, d'une cession ou d'un avenant demande budgets.read, comme son original. Exige documents.read.
+         * @description Exemplaire en vigueur avec les droits de l'original : l'exemplaire d'un devis, d'un contrat, d'une cession ou d'un avenant demande budgets.read. Un exemplaire remplacé, qui a pu être la pièce d'un autre client, demande en plus documents.manage. Exige documents.read.
          */
         get: operations["downloadSignedCopy"];
         put?: never;
@@ -9654,6 +9654,7 @@ export interface components {
         SignedCopy: {
             /** Format: uuid */
             id: string;
+            /** @description Vide sans budgets.read pour l'exemplaire d'une pièce chiffrée (devis, contrat, cession, avenant). */
             filename: string;
             /** Format: int64 */
             size_bytes: number;
@@ -9662,6 +9663,7 @@ export interface components {
             /** Format: date */
             signed_on: string;
             channel: components["schemas"]["SignedCopyChannel"];
+            /** @description Vide sans budgets.read pour l'exemplaire d'une pièce chiffrée. */
             note: string;
             /** @description Issue que ce depot a portee : accepte (version, avenant), sans_reserves, avec_reserves ou refus (PV) ; nulle pour un complement ou un remplacement. */
             decision: string | null;

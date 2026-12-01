@@ -8,6 +8,7 @@ package usecase_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -122,6 +123,9 @@ func TestUnDevisSigneHorsPlateformeEstPublieDejaAccepteSansEMail(t *testing.T) {
 	}
 	if _, err := env.sc.CreateSigned(ctx, input("devis", today().AddDate(0, 0, 1)), agency); !errors.Is(err, domain.ErrValidation) {
 		t.Fatalf("signature datee de demain : %v", err)
+	}
+	if _, err := env.sc.CreateSigned(ctx, input("devis", time.Date(1, time.January, 1, 12, 0, 0, 0, time.UTC)), agency); !errors.Is(err, domain.ErrValidation) {
+		t.Fatalf("signature datee de l'an 1 : %v", err)
 	}
 
 	doc, err := env.sc.CreateSigned(ctx, input("devis", yesterday), agency)
@@ -320,6 +324,28 @@ func TestUnExemplaireSigneAccepteLaVersionEnAttenteEtSeRemplaceAvecUnMotif(t *te
 	keys, err := q.RgpdClientReplacedSignedCopyKeys(ctx, a.clientID)
 	if err != nil || len(keys) != 1 {
 		t.Fatalf("cles des exemplaires remplaces : %v, %v", keys, err)
+	}
+	rows, err := q.RgpdClientSignedCopies(ctx, db.RgpdClientSignedCopiesParams{Subject: a.clientID, After: uuid.Nil, PageSize: 100})
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("export des exemplaires : %d ligne(s), %v", len(rows), err)
+	}
+	for _, r := range rows {
+		var data map[string]any
+		if err := json.Unmarshal(r.Data, &data); err != nil {
+			t.Fatal(err)
+		}
+		for _, hidden := range []string{"uploader_email", "uploader_name", "replace_reason", "storage_key"} {
+			if _, ok := data[hidden]; ok {
+				t.Errorf("l'export porte %s", hidden)
+			}
+		}
+		if r.ID == first.ID {
+			if data["replaced"] != true || data["filename"] != nil || data["sha256"] != nil || data["note"] != nil {
+				t.Errorf("exemplaire remplace exporte en entier : %v", data)
+			}
+		} else if data["replaced"] != false || data["filename"] == nil {
+			t.Errorf("exemplaire en vigueur : %v", data)
+		}
 	}
 }
 
@@ -537,6 +563,32 @@ func TestUnPVSigneAvecReservesOuvreSesTicketsEtUnPVTaciteRecoitUnComplement(t *t
 		t.Fatalf("exemplaire d'un autre client : %v", err)
 	}
 
+	// Un exemplaire de PV se lit avec documents.read ; remplace, il a pu etre
+	// la piece d'un autre client : seul documents.manage l'ouvre encore.
+	replaced := page.SignedCopy.ID
+	if _, err := env.sc.Replace(ctx, replaced, usecase.ReplaceSignedCopyInput{
+		File: upload("pv-signe.pdf", pdf("pv signe, bon fichier")), Reason: "Pièce d'un autre dossier déposée par erreur", Actor: admin,
+	}, agency); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := env.sc.Open(ctx, replaced, team); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("exemplaire remplace ouvert par l'equipe : %v", err)
+	}
+	if _, f, err := env.sc.Open(ctx, replaced, manageOnly); err != nil {
+		t.Fatalf("exemplaire remplace ouvert par l'admin : %v", err)
+	} else {
+		_ = f.Close()
+	}
+	after, err := env.acceptance.PortalGet(ctx, a.userID, issued.ID)
+	if err != nil || after.SignedCopy == nil {
+		t.Fatalf("exemplaire en vigueur : %v", err)
+	}
+	if _, f, err := env.sc.Open(ctx, after.SignedCopy.ID, team); err != nil {
+		t.Fatalf("exemplaire en vigueur d'un PV ouvert par l'equipe : %v", err)
+	} else {
+		_ = f.Close()
+	}
+
 	// Un PV repute accepte recoit l'exemplaire en complement ; une issue
 	// saisie dirait autre chose que ce qui est enregistre.
 	fileDeliverable(t, pool, env.files, b.projectID, "Site", pdf("site"))
@@ -610,6 +662,13 @@ func TestUnAvenantSigneHorsPlateformeVautAcceptation(t *testing.T) {
 	applied, err := env.amendments.Apply(ctx, draft.ID, admin, agency)
 	if err != nil || applied.AppliedAt == nil {
 		t.Fatalf("report de l'avenant signe : %v", err)
+	}
+	hidden, err := env.amendments.Get(ctx, draft.ID, team)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hidden.SignedCopies) != 1 || hidden.SignedCopies[0].Filename != "" || hidden.SignedCopies[0].Note != "" {
+		t.Fatalf("exemplaire d'un avenant vu sans budgets.read : %+v", hidden.SignedCopies)
 	}
 	page, err := env.amendments.PortalGet(ctx, a.userID, draft.ID)
 	if err != nil {
@@ -711,5 +770,52 @@ func TestUnExemplaireSigneMetLeClientSousConservationEtPartAvecLui(t *testing.T)
 			_ = f.Close()
 			t.Errorf("le fichier %s reste sur le disque", k)
 		}
+	}
+}
+
+func TestLaPurgeRetireLIdentiteDuDeposantDUnExemplaireAncien(t *testing.T) {
+	_, pool := newService(t)
+	ctx := context.Background()
+	env := newSignedEnv(t, pool)
+	admin, _ := createUser(t, pool, "admin")
+	a := newPortalClient(t, pool)
+	purgeEvidence(t, pool, a.projectID)
+
+	doc, err := env.sc.CreateSigned(ctx, usecase.CreateSignedDocumentInput{
+		ProjectID: a.projectID, Kind: "dpa", Title: "DPA",
+		Original: upload("dpa.pdf", pdf("dpa")), Signed: signedBy(admin, today(), "dpa signe"),
+	}, agency)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := doc.Versions[0].SignedCopies[0].ID
+
+	// Sept ans plus tot, sous la declaration que seule la purge emploie.
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT set_config('piilot.evidence_purge', 'on', true)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE signed_copies SET created_at = now() - interval '7 years' WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := env.docs.PurgeEvidence(ctx); err != nil {
+		t.Fatalf("purge : %v", err)
+	}
+	var email, name string
+	var by *uuid.UUID
+	var sha []byte
+	if err := pool.QueryRow(ctx, `SELECT uploader_email, uploader_name, uploaded_by, sha256 FROM signed_copies WHERE id = $1`, id).
+		Scan(&email, &name, &by, &sha); err != nil {
+		t.Fatal(err)
+	}
+	if email != "" || name != "" || by != nil || len(sha) != 32 {
+		t.Fatalf("apres la purge : %q %q %v, empreinte %d octets", email, name, by, len(sha))
 	}
 }

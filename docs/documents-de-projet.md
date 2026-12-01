@@ -685,13 +685,17 @@ CREATE TABLE signed_copies (
   de l'application), pas celle du dépôt : elle date l'acceptation du devis et
   ouvre la garantie du PV. Elle n'est jamais future, et ne précède pas la
   publication ou l'émission d'une pièce déjà publiée. Une pièce publiée ou
-  émise avec son exemplaire peut avoir été signée avant d'arriver dans Piilot.
+  émise avec son exemplaire peut avoir été signée avant d'arriver dans Piilot
+  (projet repris) ; un plancher au 1er janvier 2000 arrête seulement une faute
+  de frappe qui neutraliserait la garantie d'un PV.
 - **Un déclencheur pose la décision**, comme celui des accusés : la garde des
   versions (dates « venues d'un déclencheur ») et celle des PV (issue qui ne
   se réécrit pas) restent valables. Le blocage d'étape, ce qui attend le
   client, la clôture du PV, la garantie et la validation des livrables de la
   1.7.1 suivent sans code de plus. Un autre déclencheur refait les contrôles
-  de la cible : projet, empreinte de l'original, état attendu.
+  de la cible : projet, empreinte de l'original, état attendu. Une ligne qui
+  porte une décision l'a posée, ou l'insertion échoue : elle ne peut pas
+  s'attribuer une décision prise entre-temps.
 - **PV** : l'admin choisit l'issue que porte l'exemplaire. Les réserves, ou les
   points d'un refus, deviennent des tickets `anomalie` visibles du client,
   **ouverts au nom de l'admin**. Les livrables validés par un PV signé hors
@@ -709,10 +713,14 @@ CREATE TABLE signed_copies (
   au dossier de preuve et à l'écran de l'agence, marqué « remplacé » avec le
   motif. Seuls le fichier et la note changent ; la date de signature, le canal
   et l'issue restent ceux du premier dépôt. Le client ne voit plus que le
-  nouveau : l'ancien a pu être le fichier d'un autre client.
+  nouveau : l'ancien a pu être le fichier d'un autre client. Pour la même
+  raison, le fichier remplacé ne s'ouvre plus qu'avec `documents.manage`.
 - **Lecture** : les droits de l'original. L'exemplaire d'un devis, d'un
   contrat, d'une cession ou d'un avenant demande `budgets.read` ; celui d'un
-  cahier des charges, d'un DPA ou d'un PV, `documents.read`.
+  cahier des charges, d'un DPA ou d'un PV, `documents.read`. Sans
+  `budgets.read`, l'écran de ces pièces chiffrées montre qu'un exemplaire
+  existe, sans son nom de fichier, sa note ni ses motifs, qui peuvent citer un
+  montant.
 - **Portail** : le client voit l'exemplaire en vigueur à côté de l'original,
   avec la mention « Signé le …, reçu par e-mail », et le télécharge
   (`portal.signed_copy_downloaded` au journal). Aucun e-mail ne part au client,
@@ -1001,9 +1009,11 @@ clos, avenant émis, reçu de réponse à un avenant.
 
 - Sujet client : documents (PDF publiés et métadonnées), accusés, PV
   (contenu, décision, réserves, relances), avenants, dérogations, et
-  exemplaires signés (1.7.2) : le fichier de chacun en vigueur, la ligne
-  seule, sans nom de fichier ni fichier, pour un exemplaire remplacé, qui a
-  pu être celui d'un autre client.
+  exemplaires signés (1.7.2) : le fichier de chacun en vigueur ; pour un
+  exemplaire remplacé, qui a pu être celui d'un autre client, une ligne
+  réduite à ce qui le situe (pièce, date de signature, canal), sans fichier.
+  Ni l'identité du salarié qui a déposé ni le motif d'un remplacement n'y
+  figurent.
 - Sujet compte : les accusés qu'il a donnés et les réserves qu'il a écrites.
 
 **Conservation probatoire** (décisions 1 et 2). Une preuve est conservée
@@ -1011,10 +1021,10 @@ clos, avenant émis, reçu de réponse à un avenant.
 une marge. C'est une conservation pour la constatation et la défense de
 droits en justice (art. 17-3-e). Est « sous conservation » un client qui a au
 moins un accusé, un PV tacite ou un exemplaire signé (1.7.2, à la date de son
-dépôt) de moins de 6 ans. La purge probatoire ne vide pas les exemplaires
-signés : ils ne portent en colonne que l'identité de l'admin qui les a
-déposés ; le client n'y figure que dans le PDF, gardé comme les versions
-publiées.
+dépôt) de moins de 6 ans. Au-delà, la purge probatoire vide l'identité de
+l'admin qui a déposé l'exemplaire, comme celle du client dans un accusé ; le
+fichier signé, ses empreintes, ses dates et la décision restent, comme les
+versions publiées.
 
 **Effacement d'un compte** (anonymisation). Le compte est anonymisé comme
 aujourd'hui. Ses accusés gardent l'adresse, le nom, l'IP et l'agent figés, et

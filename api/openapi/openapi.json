@@ -16680,7 +16680,7 @@
           "admin"
         ],
         "summary": "Telecharger un exemplaire signe",
-        "description": "Remplaces compris. L'exemplaire d'un devis, d'un contrat, d'une cession ou d'un avenant demande budgets.read, comme son original. Exige documents.read.",
+        "description": "Exemplaire en vigueur avec les droits de l'original : l'exemplaire d'un devis, d'un contrat, d'une cession ou d'un avenant demande budgets.read. Un exemplaire remplacé, qui a pu être la pièce d'un autre client, demande en plus documents.manage. Exige documents.read.",
         "operationId": "downloadSignedCopy",
         "security": [
           {
@@ -31894,7 +31894,8 @@
             "format": "uuid"
           },
           "filename": {
-            "type": "string"
+            "type": "string",
+            "description": "Vide sans budgets.read pour l'exemplaire d'une pièce chiffrée (devis, contrat, cession, avenant)."
           },
           "size_bytes": {
             "type": "integer",
@@ -31912,7 +31913,8 @@
             "$ref": "#/components/schemas/SignedCopyChannel"
           },
           "note": {
-            "type": "string"
+            "type": "string",
+            "description": "Vide sans budgets.read pour l'exemplaire d'une pièce chiffrée."
           },
           "decision": {
             "type": "string",

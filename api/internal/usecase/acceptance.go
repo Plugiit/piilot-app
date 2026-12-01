@@ -699,7 +699,7 @@ func (s *AcceptanceService) Get(ctx context.Context, id uuid.UUID, access Docume
 	if err != nil {
 		return AcceptanceReportDetail{}, err
 	}
-	out.SignedCopies = signedCopiesFor(copies, func(db.ListSignedCopiesRow) bool { return true })
+	out.SignedCopies = signedCopiesFor(copies, false, func(db.ListSignedCopiesRow) bool { return true })
 
 	return out, nil
 }

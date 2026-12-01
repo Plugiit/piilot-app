@@ -387,7 +387,10 @@ func newApp(cfg config.Config, log *slog.Logger) *fiber.App {
 		// Le plafond du serveur suit celui des pieces jointes, avec un Mo de
 		// marge pour l'enveloppe multipart. Sans ce reglage, Fiber refuserait
 		// a 4 Mo par defaut, bien avant la limite annoncee a l'utilisateur.
-		BodyLimit: int(cfg.MaxUploadMiB+1) * (1 << 20),
+		// Deux fois : un document deja signe arrive avec son original et son
+		// exemplaire dans une seule requete (1.7.2). Chaque fichier reste
+		// plafonne a MAX_UPLOAD_MIB a l'ecriture.
+		BodyLimit: int(2*cfg.MaxUploadMiB+1) * (1 << 20),
 		// L'application est toujours derriere un proxy : la passerelle de
 		// Piilot, celui de Coolify, ou celui que l'on met devant. L'adresse
 		// de l'appelant se lit donc dans X-Forwarded-For, mais seulement

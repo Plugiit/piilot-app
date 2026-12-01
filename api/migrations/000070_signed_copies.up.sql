@@ -210,10 +210,13 @@ BEGIN
         RETURN NULL;
     END IF;
 
+    -- Une ligne qui porte une decision l'a posee, ou rien ne s'ecrit : la
+    -- cible deja decidee entre le controle et ici ferait d'elle l'auteur d'une
+    -- decision qui n'est pas la sienne.
     IF NEW.document_version_id IS NOT NULL THEN
         UPDATE project_document_versions
-        SET accepted_at = coalesce(accepted_at, decided)
-        WHERE id = NEW.document_version_id;
+        SET accepted_at = decided
+        WHERE id = NEW.document_version_id AND accepted_at IS NULL;
     END IF;
 
     IF NEW.acceptance_report_id IS NOT NULL THEN
@@ -225,7 +228,11 @@ BEGIN
     IF NEW.amendment_id IS NOT NULL THEN
         UPDATE project_amendments
         SET outcome = NEW.decision, decided_at = decided, updated_at = now()
-        WHERE id = NEW.amendment_id AND outcome IS NULL;
+        WHERE id = NEW.amendment_id AND outcome IS NULL AND withdrawn_at IS NULL;
+    END IF;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'la piece visee par l''exemplaire signe a deja sa decision';
     END IF;
 
     RETURN NULL;

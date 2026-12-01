@@ -372,6 +372,24 @@ func (q *Queries) PortalGetSignedCopy(ctx context.Context, arg PortalGetSignedCo
 	return i, err
 }
 
+const purgeSignedCopyUploaders = `-- name: PurgeSignedCopyUploaders :execrows
+UPDATE signed_copies
+SET uploader_email = '', uploader_name = '', uploaded_by = NULL
+WHERE created_at < $1 AND (uploader_email <> '' OR uploaded_by IS NOT NULL)
+`
+
+// Au-dela de la duree de conservation, l'exemplaire garde ce qu'il prouve
+// (fichier, empreintes, dates, decision) et perd l'identite du salarie qui
+// l'a depose, comme un accuse perd celle du client. A lancer dans une
+// transaction qui declare piilot.evidence_purge.
+func (q *Queries) PurgeSignedCopyUploaders(ctx context.Context, cutoff time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeSignedCopyUploaders, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const rgpdClientReplacedSignedCopyKeys = `-- name: RgpdClientReplacedSignedCopyKeys :many
 SELECT s.storage_key
 FROM signed_copies s

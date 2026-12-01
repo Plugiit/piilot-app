@@ -1198,11 +1198,18 @@ func (q *Queries) RgpdClientReports(ctx context.Context, arg RgpdClientReportsPa
 
 const rgpdClientSignedCopies = `-- name: RgpdClientSignedCopies :many
 SELECT s.id AS id,
-       (to_jsonb(s) - 'storage_key'::text - 'uploaded_by'::text || jsonb_build_object(
-           'sha256', encode(s.sha256, 'hex'),
-           'original_sha256', encode(s.original_sha256, 'hex'),
-           'filename', CASE WHEN EXISTS (SELECT 1 FROM signed_copies n WHERE n.replaces_id = s.id)
-                            THEN NULL ELSE s.filename END))::jsonb AS data
+       (CASE WHEN EXISTS (SELECT 1 FROM signed_copies n WHERE n.replaces_id = s.id)
+            THEN jsonb_build_object(
+                'id', s.id, 'created_at', s.created_at, 'project_id', s.project_id,
+                'document_version_id', s.document_version_id, 'acceptance_report_id', s.acceptance_report_id,
+                'amendment_id', s.amendment_id, 'signed_on', s.signed_on, 'channel', s.channel,
+                'replaced', true)
+            ELSE to_jsonb(s) - 'storage_key'::text - 'uploaded_by'::text - 'uploader_email'::text
+                 - 'uploader_name'::text - 'replace_reason'::text || jsonb_build_object(
+                'sha256', encode(s.sha256, 'hex'),
+                'original_sha256', encode(s.original_sha256, 'hex'),
+                'replaced', false)
+       END)::jsonb AS data
 FROM signed_copies s
 WHERE s.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = $1::uuid)
   AND s.id > $2::uuid
@@ -1222,7 +1229,9 @@ type RgpdClientSignedCopiesRow struct {
 }
 
 // Client : les exemplaires signes deposes sur ses projets, empreintes
-// comprises. Un exemplaire remplace garde sa ligne, sans son nom de fichier.
+// comprises, sans l'identite du salarie qui les a deposes ni le motif d'un
+// remplacement (il peut nommer un autre client). Un exemplaire remplace a pu
+// etre le fichier d'un autre client : il se reduit a ce qui le situe.
 func (q *Queries) RgpdClientSignedCopies(ctx context.Context, arg RgpdClientSignedCopiesParams) ([]RgpdClientSignedCopiesRow, error) {
 	rows, err := q.db.Query(ctx, rgpdClientSignedCopies, arg.Subject, arg.After, arg.PageSize)
 	if err != nil {

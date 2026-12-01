@@ -42,6 +42,12 @@ const (
 	minSignedCopyReason = 10
 )
 
+// minSignedOn borne la date de signature par le bas : une piece publiee ou
+// emise avec son exemplaire peut avoir ete signee bien avant d'arriver dans
+// Piilot (projet repris), mais pas en l'an 1, faute de frappe qui antidaterait
+// la decision et neutraliserait la garantie d'un PV.
+var minSignedOn = time.Date(2000, time.January, 1, 0, 0, 0, 0, time.UTC)
+
 var signedChannels = map[string]bool{
 	SignedChannelEmail: true, SignedChannelPost: true, SignedChannelESign: true, SignedChannelOther: true,
 }
@@ -167,6 +173,9 @@ func (s *SignedCopyService) meta(in SignedCopyInput) (signedMeta, error) {
 	signedOn, err := time.ParseInLocation(dateLayout, strings.TrimSpace(in.SignedOn), zone.Location())
 	if err != nil {
 		return signedMeta{}, domain.ErrValidation.WithDetails(map[string]any{"signed_on": "Date de signature attendue, au format AAAA-MM-JJ"})
+	}
+	if signedOn.Before(minSignedOn) {
+		return signedMeta{}, domain.ErrValidation.WithDetails(map[string]any{"signed_on": "Date de signature invalide"})
 	}
 	today := s.now().In(zone.Location())
 	if signedOn.After(time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, zone.Location())) {
@@ -977,8 +986,8 @@ func (s *SignedCopyService) replace(ctx context.Context, old db.GetSignedCopyRow
 	return nil
 }
 
-// Open rend le fichier d'un exemplaire, remplace compris, pour l'agence. A
-// l'appelant de fermer le flux.
+// Open rend le fichier d'un exemplaire pour l'agence, remplace compris pour
+// documents.manage. A l'appelant de fermer le flux.
 func (s *SignedCopyService) Open(ctx context.Context, id uuid.UUID, access DocumentAccess) (DocumentFile, io.ReadCloser, error) {
 	row, err := s.q.GetSignedCopy(ctx, id)
 	if err != nil {
@@ -988,6 +997,11 @@ func (s *SignedCopyService) Open(ctx context.Context, id uuid.UUID, access Docum
 		return DocumentFile{}, nil, fmt.Errorf("lecture de l'exemplaire : %w", err)
 	}
 	if restrictedCopy(row, access) {
+		return DocumentFile{}, nil, domain.ErrForbidden
+	}
+	// Remplace, il a pu etre la piece d'un autre client ou porter des
+	// montants : seul documents.manage l'ouvre encore.
+	if row.Replaced && !access.Evidence {
 		return DocumentFile{}, nil, domain.ErrForbidden
 	}
 	content, err := s.docs.files.Open(row.StorageKey)
@@ -1041,12 +1055,19 @@ func signedCopyOf(r db.ListSignedCopiesRow) SignedCopy {
 }
 
 // signedCopiesFor rend les exemplaires d'une cible, les plus anciens d'abord.
-func signedCopiesFor(rows []db.ListSignedCopiesRow, match func(db.ListSignedCopiesRow) bool) []SignedCopy {
+// restricted : la piece porte des montants que l'appelant ne voit pas ; le
+// nom du fichier, la note et les motifs, qui peuvent en citer, sont vides.
+func signedCopiesFor(rows []db.ListSignedCopiesRow, restricted bool, match func(db.ListSignedCopiesRow) bool) []SignedCopy {
 	out := []SignedCopy{}
 	for _, r := range rows {
-		if match(r) {
-			out = append(out, signedCopyOf(r))
+		if !match(r) {
+			continue
 		}
+		c := signedCopyOf(r)
+		if restricted {
+			c.Filename, c.Note, c.Reason, c.ReplaceReason, c.ReplacedReason = "", "", "", "", ""
+		}
+		out = append(out, c)
 	}
 	return out
 }

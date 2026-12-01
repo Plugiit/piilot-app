@@ -86,6 +86,15 @@ WHERE s.project_id = sqlc.arg('project_id')
 ORDER BY s.created_at, s.id
 LIMIT 1000;
 
+-- name: PurgeSignedCopyUploaders :execrows
+-- Au-dela de la duree de conservation, l'exemplaire garde ce qu'il prouve
+-- (fichier, empreintes, dates, decision) et perd l'identite du salarie qui
+-- l'a depose, comme un accuse perd celle du client. A lancer dans une
+-- transaction qui declare piilot.evidence_purge.
+UPDATE signed_copies
+SET uploader_email = '', uploader_name = '', uploaded_by = NULL
+WHERE created_at < sqlc.arg('cutoff') AND (uploader_email <> '' OR uploaded_by IS NOT NULL);
+
 -- name: EraseDeleteClientSignedCopies :execrows
 -- Avant les projets : les exemplaires n'ont pas de cascade. A lancer dans une
 -- transaction qui declare piilot.evidence_purge. Une seule instruction : la
