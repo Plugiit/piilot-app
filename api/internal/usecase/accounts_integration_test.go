@@ -170,13 +170,26 @@ func TestUnCompteDesactivePerdLAccesPartout(t *testing.T) {
 func TestUnAdminNeTouchePasASonPropreCompte(t *testing.T) {
 	accounts, _, pool := newAccounts(t)
 	ctx := context.Background()
-	adminID, _ := createUser(t, pool, "admin")
+	adminID, email := createUser(t, pool, "admin")
 
 	if err := accounts.Disable(ctx, adminID, adminID); !errors.Is(err, usecase.ErrSelfChange) {
 		t.Errorf("auto-desactivation : %v", err)
 	}
 	if err := accounts.SetRole(ctx, adminID, adminID, "team"); !errors.Is(err, usecase.ErrSelfChange) {
 		t.Errorf("auto-retrogradation : %v", err)
+	}
+
+	// Un lien de reinitialisation vaut un mot de passe : celui qui tient la
+	// session d'un admin ne s'en fait pas un acces durable.
+	if _, err := accounts.PasswordResetLink(ctx, adminID, adminID); !errors.Is(err, usecase.ErrSelfChange) {
+		t.Errorf("lien de reinitialisation sur soi : %v", err)
+	}
+	var links int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM password_resets WHERE user_id = $1`, adminID).Scan(&links); err != nil {
+		t.Fatal(err)
+	}
+	if queued := emailsTo(t, pool, email); links != 0 || queued != 0 {
+		t.Errorf("%d lien(s), %d e-mail(s) en file : rien ne doit partir", links, queued)
 	}
 }
 

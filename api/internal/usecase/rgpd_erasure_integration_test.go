@@ -1086,3 +1086,27 @@ func TestRgpdErasure_ListFilteredBySubject(t *testing.T) {
 		t.Errorf("type inconnu : %v, attendu une validation", err)
 	}
 }
+
+// Personne ne demande l'effacement de son propre compte : la demande le
+// desactiverait sur-le-champ. Rien n'est planifie, le compte reste actif ; un
+// autre compte peut la faire.
+func TestRgpdErasure_SelfRequestRefused(t *testing.T) {
+	e := newErasureEnv(t, 0)
+	ctx := context.Background()
+
+	uid := e.member(t, "soi", "team", nil)
+	if _, err := e.svc.Request(ctx, &uid, usecase.RgpdSubjectUser, uid); !errors.Is(err, usecase.ErrSelfChange) {
+		t.Fatalf("demande sur soi : %v, attendu SELF_CHANGE", err)
+	}
+	if n := e.count(t, `SELECT count(*) FROM rgpd_erasures WHERE subject_id = $1`, uid); n != 0 {
+		t.Errorf("%d effacement(s) planifie(s), attendu aucun", n)
+	}
+	if e.count(t, `SELECT count(*) FROM users WHERE id = $1 AND disabled_at IS NULL`, uid) != 1 {
+		t.Error("le compte a ete desactive")
+	}
+
+	other := e.member(t, "autre", "team", nil)
+	if _, err := e.svc.Request(ctx, &other, usecase.RgpdSubjectUser, uid); err != nil {
+		t.Fatalf("demande par un autre compte : %v", err)
+	}
+}

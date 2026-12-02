@@ -340,7 +340,7 @@ export interface paths {
         put?: never;
         /**
          * Lien de reinitialisation
-         * @description Cree un lien valable une heure, envoye par e-mail si l'envoi est configure et rendu pour etre copie. Exige users.write.
+         * @description Cree un lien valable une heure, envoye par e-mail si l'envoi est configure et rendu pour etre copie. Refusé sur son propre compte (409 SELF_CHANGE) : on change son mot de passe depuis Mon compte. Exige users.write.
          */
         post: operations["resetAdminAccountPassword"];
         delete?: never;
@@ -4319,7 +4319,7 @@ export interface paths {
         put?: never;
         /**
          * Planifier l'effacement d'un compte ou d'un client
-         * @description Planifie l'effacement à l'issue du délai de rétractation (RGPD_ERASURE_GRACE, 720 h par défaut). Tout de suite : les comptes concernés (le compte, ou les comptes du portail du client) sont désactivés et leurs sessions révoquées ; leur état précédent est gardé pour l'annulation. À l'échéance, la tâche de fond exécute en une transaction : un compte est anonymisé (le temps saisi est conservé) ; un client est supprimé avec ses contacts, projets, e-mails reçus et fichiers. 404 si le sujet n'existe pas ; 409 si un effacement est déjà en cours pour ce sujet (CONFLICT) ou si c'est le dernier administrateur actif (LAST_ADMIN). Journalisé. Exige rgpd.manage.
+         * @description Planifie l'effacement à l'issue du délai de rétractation (RGPD_ERASURE_GRACE, 720 h par défaut). Tout de suite : les comptes concernés (le compte, ou les comptes du portail du client) sont désactivés et leurs sessions révoquées ; leur état précédent est gardé pour l'annulation. À l'échéance, la tâche de fond exécute en une transaction : un compte est anonymisé (le temps saisi est conservé) ; un client est supprimé avec ses contacts, projets, e-mails reçus et fichiers. 404 si le sujet n'existe pas ; 409 si un effacement est déjà en cours pour ce sujet (CONFLICT), si c'est le dernier administrateur actif (LAST_ADMIN), ou si un compte demande son propre effacement (SELF_CHANGE). Journalisé. Exige rgpd.manage.
          */
         post: operations["createAdminRgpdErasure"];
         delete?: never;
@@ -10046,6 +10046,15 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            /** @description SELF_CHANGE (son propre compte) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
             422: components["responses"]["ValidationFailed"];
         };
     };
@@ -17333,7 +17342,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description CONFLICT (effacement déjà en cours), LAST_ADMIN, ou EVIDENCE_RETAINED (client dont des preuves sont sous conservation ; details.retained_until) */
+            /** @description CONFLICT (effacement déjà en cours), LAST_ADMIN, SELF_CHANGE (son propre compte), ou EVIDENCE_RETAINED (client dont des preuves sont sous conservation ; details.retained_until) */
             409: {
                 headers: {
                     [name: string]: unknown;

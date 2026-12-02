@@ -233,6 +233,12 @@ func (s *RgpdErasureService) RequestOverridingEvidence(
 func (s *RgpdErasureService) request(
 	ctx context.Context, actor *uuid.UUID, subjectType string, subjectID uuid.UUID, reason, evidenceOverride string,
 ) (RgpdErasureItem, error) {
+	// Jamais son propre compte : la demande le desactive sur-le-champ, et un
+	// admin qui s'efface s'enferme dehors. Un autre admin la fait.
+	if actor != nil && subjectType == RgpdSubjectUser && *actor == subjectID {
+		return RgpdErasureItem{}, ErrSelfChange.WithMessage("L'effacement de votre propre compte se demande par un autre administrateur")
+	}
+
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return RgpdErasureItem{}, fmt.Errorf("ouverture de la transaction : %w", err)
@@ -249,6 +255,13 @@ func (s *RgpdErasureService) request(
 
 	switch subjectType {
 	case RgpdSubjectUser:
+		// Garde-fou : il reste toujours un administrateur actif. Les admins
+		// se verrouillent avant le compte vise, dans le meme ordre que pour
+		// une desactivation : deux demandes ne s'attendent pas l'une l'autre.
+		if err := keepOneAdmin(ctx, q, subjectID); err != nil {
+			return RgpdErasureItem{}, err
+		}
+
 		u, err := q.LockUserForErasure(ctx, subjectID)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && u.DeletedAt != nil) {
 			return RgpdErasureItem{}, domain.ErrNotFound.WithDetails(map[string]any{"subject_id": "Sujet introuvable"})
@@ -256,18 +269,6 @@ func (s *RgpdErasureService) request(
 
 		if err != nil {
 			return RgpdErasureItem{}, fmt.Errorf("lecture du compte : %w", err)
-		}
-
-		// Garde-fou : il reste toujours un administrateur actif.
-		if u.Role == "admin" && u.DisabledAt == nil {
-			n, err := q.CountActiveAdmins(ctx)
-			if err != nil {
-				return RgpdErasureItem{}, fmt.Errorf("compte des administrateurs : %w", err)
-			}
-
-			if n <= 1 {
-				return RgpdErasureItem{}, ErrLastAdmin
-			}
 		}
 
 		names, err := q.RgpdUserLabel(ctx, subjectID)

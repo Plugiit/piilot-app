@@ -117,9 +117,6 @@ type Querier interface {
 	ConsumeOAuthRequest(ctx context.Context, arg ConsumeOAuthRequestParams) (ConsumeOAuthRequestRow, error)
 	CoolifyProjectExists(ctx context.Context, id uuid.UUID) (bool, error)
 	CountAccounts(ctx context.Context, arg CountAccountsParams) (int64, error)
-	// Garde-fou : il reste toujours au moins un administrateur actif. Sans lui,
-	// plus personne ne pourrait gerer les comptes ni les droits.
-	CountActiveAdmins(ctx context.Context) (int64, error)
 	CountAnalyticsRequestsSince(ctx context.Context, arg CountAnalyticsRequestsSinceParams) (int32, error)
 	CountAnalyticsWebsites(ctx context.Context, q_ string) (int32, error)
 	CountAnalyticsWebsitesPresent(ctx context.Context) (CountAnalyticsWebsitesPresentRow, error)
@@ -1280,6 +1277,13 @@ type Querier interface {
 	// Verrou du PV le temps d'un geste : emission, decision, relance et recette
 	// tacite ne se croisent pas.
 	LockAcceptanceReport(ctx context.Context, id uuid.UUID) (AcceptanceReport, error)
+	// Garde-fou : il reste toujours au moins un administrateur actif. Sans lui,
+	// plus personne ne pourrait gerer les comptes ni les droits.
+	// Les lignes restent verrouillees jusqu'a la fin de la transaction : deux
+	// retraits simultanes passent l'un apres l'autre, et le second ne voit plus
+	// l'admin que le premier a retire. Toujours dans l'ordre des id, pour que deux
+	// transactions ne s'attendent pas l'une l'autre.
+	LockActiveAdmins(ctx context.Context) ([]uuid.UUID, error)
 	LockActiveUserRole(ctx context.Context, id uuid.UUID) (string, error)
 	LockAmendment(ctx context.Context, id uuid.UUID) (ProjectAmendment, error)
 	// Sans filtre sur deleted_at : un client supprime logiquement dans le CRM garde
