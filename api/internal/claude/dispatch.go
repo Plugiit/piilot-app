@@ -57,6 +57,8 @@ func (e *apiError) Error() string {
 
 // request : un rappel a faire.
 type request struct {
+	// tool : l'outil qui rappelle, pour le journal d'audit.
+	tool  string
 	route route
 	// ids remplissent les {…} du motif, dans l'ordre.
 	ids   []uuid.UUID
@@ -116,6 +118,9 @@ func (s *Server) call(_ context.Context, sess *session, r request) (any, error) 
 
 	var rc fasthttp.RequestCtx
 	rc.Init(&req, remoteAddr(sess.ip), nil)
+	// La marque vit sur le contexte du rappel, pas dans un en-tete : une
+	// requete venue du reseau ne peut pas la porter.
+	rc.SetUserValue(toolKey{}, mark{tool: r.tool, client: sess.caller.Client, grant: sess.caller.GrantID})
 	(*handler)(&rc)
 
 	status := rc.Response.StatusCode()
@@ -137,6 +142,27 @@ func (s *Server) call(_ context.Context, sess *session, r request) (any, error) 
 		out = map[string]any{"items": out}
 	}
 	return out, nil
+}
+
+// toolKey : la cle de la marque d'un rappel.
+type toolKey struct{}
+
+// mark : d'ou vient un rappel.
+type mark struct {
+	tool   string
+	client string
+	grant  uuid.UUID
+}
+
+// Origin dit si la requete est un rappel d'un outil de Claude, et lequel :
+// l'outil, le client (Claude, Claude Code) et la connexion. Le journal
+// d'audit s'en sert pour tracer chaque modification faite par Claude.
+func Origin(c fiber.Ctx) (tool, client string, grant uuid.UUID, ok bool) {
+	m, ok := c.Locals(toolKey{}).(mark)
+	if !ok {
+		return "", "", uuid.Nil, false
+	}
+	return m.tool, m.client, m.grant, true
 }
 
 // open declare les routes qu'un outil rappelle.

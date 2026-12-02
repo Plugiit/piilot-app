@@ -28,31 +28,44 @@ describe('ConsentForm', () => {
     expect(screen.getByText('compte@agence.test')).toBeInTheDocument()
     expect(screen.getAllByText('claude.ai')).toHaveLength(2)
     expect(screen.getByRole('note')).toHaveTextContent('vous venez de lancer cette connexion vous-même')
-    expect(screen.getByText('Écrire ou envoyer un e-mail à un client')).toBeInTheDocument()
+    expect(screen.getByText('Lancer une mise à jour de site ou de Piilot')).toBeInTheDocument()
   })
 
   it('accorde l’écriture par défaut, et la retire si on la décoche', () => {
     const onDecide = renderForm()
     expect(screen.getByRole('checkbox', { name: /Lire/ })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Autoriser' }))
-    expect(onDecide).toHaveBeenLastCalledWith(true, true)
+    expect(onDecide).toHaveBeenLastCalledWith(true, { write: true, settings: false })
 
     fireEvent.click(screen.getByRole('checkbox', { name: /Modifier/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Autoriser' }))
-    expect(onDecide).toHaveBeenLastCalledWith(true, false)
+    expect(onDecide).toHaveBeenLastCalledWith(true, { write: false, settings: false })
+  })
+
+  it('n’accorde les réglages que cochés', () => {
+    const onDecide = renderForm({ ...REQUEST, scopes: ['piilot:read', 'piilot:write', 'piilot:settings'] })
+    const settings = screen.getByRole('checkbox', { name: /Régler/ })
+    expect(settings).not.toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: 'Autoriser' }))
+    expect(onDecide).toHaveBeenLastCalledWith(true, { write: true, settings: false })
+
+    fireEvent.click(settings)
+    fireEvent.click(screen.getByRole('button', { name: 'Autoriser' }))
+    expect(onDecide).toHaveBeenLastCalledWith(true, { write: true, settings: true })
   })
 
   it('refuse', () => {
     const onDecide = renderForm()
     fireEvent.click(screen.getByRole('button', { name: 'Refuser' }))
-    expect(onDecide).toHaveBeenCalledWith(false, false)
+    expect(onDecide).toHaveBeenCalledWith(false, { write: false, settings: false })
   })
 
-  it('n’offre pas l’écriture si elle n’est pas demandée', () => {
+  it('n’offre que ce qui est demandé', () => {
     const onDecide = renderForm({ ...REQUEST, scopes: ['piilot:read'] })
     expect(screen.queryByRole('checkbox', { name: /Modifier/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /Régler/ })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Autoriser' }))
-    expect(onDecide).toHaveBeenCalledWith(true, false)
+    expect(onDecide).toHaveBeenCalledWith(true, { write: false, settings: false })
   })
 
   it('signale un retour vers la machine locale', () => {

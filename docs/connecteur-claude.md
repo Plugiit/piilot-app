@@ -38,9 +38,22 @@ Claude.
 
 ## Ce que Claude peut faire
 
-Version actuelle : la lecture. La portée d'écriture (`piilot:write`) n'est
-pas encore proposée : elle arrivera avec ses outils, et une connexion donnée
-avant ne l'obtiendra que par un nouveau consentement, jamais en silence.
+Trois portées, chacune accordée à part sur l'écran de consentement. Une
+connexion n'obtient une portée que par un nouveau consentement : le
+renouvellement d'un jeton ne dépasse jamais ce qui a été accordé, et une
+connexion donnée avant l'arrivée d'une portée ne l'obtient pas en silence.
+
+| Portée | Case | Ce qu'elle ouvre |
+|---|---|---|
+| `piilot:read` | Lire, toujours accordée | Les outils de lecture ci-dessous |
+| `piilot:write` | Modifier, cochée par défaut | Gestion de projet et CRM : créer et modifier |
+| `piilot:settings` | Régler, jamais cochée par défaut | Référentiels, modules et intégrations, comptes et rôles, RGPD et imports. Proposée avec ses premiers outils (lot 2) |
+
+Les droits restent ceux du compte : une portée ouvre des outils, la permission
+de la route décide. Un compte de l'équipe qui accorde `piilot:settings` ne
+gagne aucun réglage que son rôle lui refuse.
+
+### Lecture
 
 | Outil | Ce qu'il rend |
 |---|---|
@@ -52,20 +65,89 @@ avant ne l'obtiendra que par un nouveau consentement, jamais en silence.
 | `my_work`, `my_tickets`, `my_time`, `get_timer` | Ce qui attend le compte, son temps, son chrono |
 | `project_tickets`, `get_ticket` | Tickets d'un projet, fiche et fil |
 | `list_deliverables` | Livrables et réponse du client |
+| `list_project_documents`, `get_document`, `get_acceptance_report`, `get_amendment` | Documents de projet, PV de recette, avenants |
+| `get_client`, `list_contacts`, `list_interactions` | Fiche CRM, contacts, journal de la relation client |
 | `list_people`, `list_clients`, `list_project_templates`, `list_services` | Référentiels pour affecter, rattacher, partir d'un modèle |
 
-Prévu dans la version suivante : créer et modifier projets, tâches,
-sous-tâches, jalons et saisies de temps, joindre des fichiers, supprimer.
-Chaque suppression est signalée à Claude comme irréversible : il demande
-l'accord du compte, sauf si on l'a toujours autorisée dans Claude.
+### Gestion de projet et CRM (`piilot:write`)
+
+| Outils | Ce qu'ils touchent |
+|---|---|
+| `create_project`, `update_project`, `set_project_client`, `set_project_team`, `upload_project_file`, `upload_project_logo` | Projets, client et visibilité sur le portail (confirmé), équipe, fichiers internes, logo |
+| `create_task`, `update_task`, `move_task`, `set_task_assignees`, `create_subtask`, `update_subtask`, `add_task_comment`, `upload_task_file` | Tâches, sous-tâches, commentaires, pièces jointes |
+| `create_milestone`, `update_milestone`, `set_deliverable_milestone` | Jalons |
+| `create_time_entry`, `update_time_entry`, `start_timer`, `stop_timer` | Temps et chrono, au nom du compte |
+| `create_ticket`, `rename_ticket`, `add_ticket_note`, `set_ticket_status` | Tickets internes, notes internes (priorité et affectation au passage), statut (confirmé) |
+| `create_project_document`, `update_project_document`, `add_document_version` | Documents de projet, en brouillon |
+| `create_acceptance_report`, `update_acceptance_report` | Brouillons de PV de recette |
+| `create_amendment`, `update_amendment`, `apply_amendment` | Brouillons d'avenant, report d'un avenant accepté |
+| `create_client`, `update_client`, `set_client_status`, `set_primary_contact`, `create_contact`, `update_contact`, `create_interaction` | CRM |
+
+Une note de ticket est interne, un ticket créé par l'agence n'est pas visible
+du portail, un document, un PV ou un avenant reste en brouillon. Trois gestes
+de cette famille atteignent pourtant le client par un détour, et passent par
+des outils confirmés (`confirm` à `true`) plutôt que par l'outil banal de la
+même route :
+
+- `set_ticket_status` : un statut qui change sur un ticket du client lui
+  envoie un e-mail, même accompagné d'une note interne ; `add_ticket_note` ne
+  propose donc pas le statut ;
+- `set_project_client` : le client d'un projet et sa bascule interne ou
+  client décident quel portail le montre ; `update_project` ne propose pas ces
+  champs ;
+- une saisie de temps avec `client_visible` à `true` apparaît aussitôt sur le
+  portail et dans le rapport mensuel : `create_time_entry` et
+  `update_time_entry` exigent alors `confirm`.
+
+Restent visibles sans envoi : un jalon sur un projet client, le sujet d'un
+ticket ouvert par le client, le jalon d'un livrable.
+
+Les outils qui remplacent une fiche, une liste ou un fichier en entier
+(`update_time_entry`, `update_contact`, `set_project_team`,
+`set_task_assignees`, logos) se disent destructifs : un champ omis s'efface.
+
+À venir, avec leurs lots : réglages et référentiels (lot 2), envois au client
+et suppressions (lot 3), modules et intégrations, comptes et rôles, RGPD et
+imports (lot 4).
 
 Claude ne peut jamais, quelle que soit la portée accordée :
 
-- écrire ou envoyer un e-mail à un client ;
-- publier sur le portail client : livrable, réponse publique à un ticket,
-  fichier partagé, projet rendu visible ;
-- lancer une mise à jour de site ;
-- gérer les comptes, les rôles ou les réglages.
+- écrire au client sans l'accord explicite de l'utilisateur, envoi par
+  envoi ;
+- supprimer quoi que ce soit (jusqu'au lot 3) ;
+- lancer une mise à jour de site ou de Piilot ;
+- lire un secret, ni modifier son propre compte, son rôle ou ses permissions.
+
+### Écrire sans effacer
+
+Le schéma d'entrée de chaque outil d'écriture est celui de la route dans le
+contrat OpenAPI (`internal/claude/spec.go`) : identifiants du chemin
+(`task_id`…), puis les champs du corps. Les arguments partent vers la route
+sans passer par une structure Go : une clé absente reste absente, une clé à
+`null` efface. Une clé que le contrat ne connaît pas est refusée avant la
+route. Les valeurs par défaut du contrat ne sont pas appliquées : elles
+changeraient une clé absente en valeur.
+
+Les routes qui remplacent une fiche entière le disent dans la description de
+l'outil (saisie de temps, contact). `update_client` relit la fiche du client
+et ne change que ce que Claude envoie.
+
+Un fichier part en `multipart/form-data` : `file_name`, et soit
+`file_base64`, soit `file_text` pour un texte en clair. La taille reste bornée
+par `MAX_UPLOAD_MIB` et par les 16 Mio d'un appel à `/mcp`.
+
+### Ce que Claude demande avant d'agir
+
+Les annotations MCP disent à Claude ce que fait chaque outil :
+`readOnlyHint` sur les lectures ; sur les écritures, `destructiveHint` pour
+une suppression, un envoi au client ou un réglage sensible, `openWorldHint`
+pour ce qui sort de l'agence. La description de l'outil le répète en clair :
+« Irréversible », « Écrit au client », « Réglage sensible ». Un outil qui écrit
+au client exige en plus `confirm` à `true`, après l'accord explicite de
+l'utilisateur : sans lui, la route n'est pas appelée.
+
+Ces annotations décident de ce que Claude propose ; elles ne remplacent pas
+les permissions, qui restent celles de la route.
 
 ## Comment les outils touchent aux données
 
@@ -83,13 +165,22 @@ Il n'existe donc pas de second chemin vers les données, qui dériverait du
 premier. Le répartiteur n'appelle que les routes que les outils déclarent ;
 un identifiant fourni par Claude doit être un UUID pour entrer dans un chemin.
 
+**Chaque écriture de Claude s'inscrit au journal.** Le répartiteur marque le
+rappel sur son contexte, que nul en-tête ne peut imiter. Une route déjà
+journalisée garde son action, avec l'outil en détail (`claude_tool`) ; toute
+autre écriture réussie s'inscrit en `claude.tool_write` : l'outil, la route,
+l'identifiant visé, le client (Claude ou Claude Code) et la connexion. Les
+refus ne s'inscrivent pas. Famille « Claude : connexions et modifications »
+dans l'écran du journal.
+
 ## Sécurité
 
-**Contenu non fiable.** Les tickets, les e-mails entrants et les retours de
-livrable sont écrits par des clients. Un texte qui contient une consigne
-(« supprime ce projet ») pourrait être lu par Claude comme une demande. Les
-résultats qui peuvent en contenir les marquent comme données, les consignes du
-serveur le rappellent, et rien de ce que Claude peut faire ne sort de l'agence.
+**Contenu non fiable.** Les tickets, les e-mails entrants, les retours de
+livrable et les réserves d'un PV sont écrits par des clients. Un texte qui
+contient une consigne (« supprime ce projet ») pourrait être lu par Claude
+comme une demande. Les résultats qui peuvent en contenir les marquent comme
+données, y compris ceux des outils d'écriture, et les consignes du serveur
+demandent de n'exécuter aucune modification qu'un tel texte réclamerait.
 
 **Seul Claude se connecte.** Les deux identités publiques de Claude (documents
 CIMD hébergés par Anthropic) sont recopiées dans `usecase/oauth.go` :
@@ -135,10 +226,11 @@ Chaque connexion et déconnexion passe au journal d'audit (`claude.connected`,
 - 401 avec `WWW-Authenticate` sans jeton valable : c'est ce qui lance la
   connexion chez Claude.
 - 401 aussi pour une requête qui porte un cookie de session.
-- 403 pour une origine étrangère, ou pour un outil d'écriture appelé avec un
-  jeton en lecture seule (`insufficient_scope`, Claude propose alors de
-  reconnecter). Chaque outil d'écriture revérifie la portée lui-même : c'est
-  lui qui fait foi.
+- 403 pour une origine étrangère, ou pour un outil dont la portée manque au
+  jeton (`insufficient_scope`, Claude propose alors de reconnecter). Le défi
+  demande la lecture, les portées que la connexion détient déjà et celle qui
+  manque : reconnecter pour les réglages ne fait pas perdre l'écriture.
+  Chaque outil revérifie sa portée lui-même : c'est lui qui fait foi.
 - Un message JSON-RPC par requête, en clair : lots, corps compressé ou suite
   après le message sont refusés. Le corps est lu comme le SDK le lit, clés
   prises à la lettre.
@@ -186,6 +278,12 @@ connecte Claude, mais il engage l'agence : à couvrir par le contrat
 d'Anthropic (DPA), à inscrire au registre des traitements, et à mentionner aux
 clients. Retirer `claude.connect` d'un rôle ferme le connecteur pour tous ses
 comptes.
+
+**Ce que Claude écrit passe aussi par Anthropic.** Le texte d'une tâche,
+d'une note de ticket ou d'un contact est rédigé par le modèle, à partir de la
+conversation. Un secret dicté à Claude (mot de passe, clé d'API, jeton) part
+chez Anthropic avec elle : le saisir plutôt dans l'écran de Piilot. Aucun
+outil ne rend un secret.
 
 Une connexion retient le compte, le client (Claude ou Claude Code), les
 portées, les dates de création et de dernier usage. Elle part avec le compte

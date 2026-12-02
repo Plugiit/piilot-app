@@ -45,11 +45,18 @@ describe('claudeCard', () => {
 })
 
 describe('portées', () => {
-  it('lecture toujours, écriture si cochée', () => {
-    expect(decisionScopes(false)).toEqual(['piilot:read'])
-    expect(decisionScopes(true)).toEqual(['piilot:read', 'piilot:write'])
+  it('lecture toujours, écriture et réglages si cochés', () => {
+    expect(decisionScopes({ write: false, settings: false })).toEqual(['piilot:read'])
+    expect(decisionScopes({ write: true, settings: false })).toEqual(['piilot:read', 'piilot:write'])
+    expect(decisionScopes({ write: false, settings: true })).toEqual(['piilot:read', 'piilot:settings'])
+    expect(decisionScopes({ write: true, settings: true })).toEqual(['piilot:read', 'piilot:write', 'piilot:settings'])
+  })
+
+  it('nomme ce qu’une connexion peut faire', () => {
     expect(scopesLabel(['piilot:read'])).toBe('Lecture seule')
     expect(scopesLabel(['piilot:read', 'piilot:write'])).toBe('Lecture et modifications')
+    expect(scopesLabel(['piilot:read', 'piilot:settings'])).toBe('Lecture et réglages')
+    expect(scopesLabel(['piilot:read', 'piilot:write', 'piilot:settings'])).toBe('Lecture, modifications et réglages')
   })
 })
 

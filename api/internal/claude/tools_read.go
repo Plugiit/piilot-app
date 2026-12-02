@@ -12,6 +12,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/plugiit/piilot-app/api/internal/usecase"
 )
 
 // Routes de lecture rappelees par les outils. Chacune garde la permission que
@@ -37,6 +39,13 @@ var (
 	rDeliverables   = route{http.MethodGet, "/api/v1/admin/deliverables"}
 	rTimeEntries    = route{http.MethodGet, "/api/v1/admin/time-entries"}
 	rTimer          = route{http.MethodGet, "/api/v1/admin/time-timer"}
+
+	rContacts         = route{http.MethodGet, "/api/v1/admin/crm/contacts"}
+	rInteractions     = route{http.MethodGet, "/api/v1/admin/crm/interactions"}
+	rProjectDocuments = route{http.MethodGet, "/api/v1/admin/projects/{id}/documents"}
+	rDocument         = route{http.MethodGet, "/api/v1/admin/documents/{id}"}
+	rReport           = route{http.MethodGet, "/api/v1/admin/acceptance-reports/{id}"}
+	rAmendment        = route{http.MethodGet, "/api/v1/admin/amendments/{id}"}
 )
 
 // untrustedNotice accompagne tout resultat qui peut contenir des textes
@@ -250,6 +259,85 @@ func registerReadTools(s *Server) {
 		[]route{rTimer}, func(ctx context.Context, sess *session, _ noIn) (any, error) {
 			return s.call(ctx, sess, request{route: rTimer})
 		})
+
+	// Ce que les outils d'ecriture demandent de lire avant de modifier.
+
+	type clientIn struct {
+		ClientID string `json:"client_id" jsonschema:"Identifiant (UUID) du client"`
+	}
+	addRead(s, "get_client", "Fiche d'un client",
+		"La fiche CRM d'un client : coordonnées, étape du pipeline, contacts, projets, comptes du portail.",
+		[]route{rCrmClient}, func(ctx context.Context, sess *session, in clientIn) (any, error) {
+			return s.callWithID(ctx, sess, rCrmClient, "client_id", in.ClientID, nil)
+		})
+
+	type contactsIn struct {
+		Search   string `json:"search,omitempty" jsonschema:"Filtre sur le nom, l'e-mail ou le client"`
+		ClientID string `json:"client_id,omitempty" jsonschema:"Identifiant (UUID) du client"`
+		OnlyFree bool   `json:"only_free,omitempty" jsonschema:"Seulement les contacts sans client"`
+		pageIn
+	}
+	addRead(s, "list_contacts", "Contacts",
+		"Les contacts du CRM, page par page, filtrables par nom, client, ou libres (sans client).",
+		[]route{rContacts}, func(ctx context.Context, sess *session, in contactsIn) (any, error) {
+			q := values("search", in.Search, "client_id", in.ClientID)
+			if in.OnlyFree {
+				q.Set("only_free", "true")
+			}
+			paginate(q, in.pageIn)
+			return s.call(ctx, sess, request{route: rContacts, query: q})
+		})
+
+	type interactionsIn struct {
+		ClientID string `json:"client_id,omitempty" jsonschema:"Identifiant (UUID) du client"`
+		Source   string `json:"source,omitempty" jsonschema:"manual pour les saisies, events pour les événements automatiques, ou un genre précis"`
+		Before   string `json:"before,omitempty" jsonschema:"Curseur de la page suivante, tel que rendu par l'appel précédent"`
+	}
+	addRead(s, "list_interactions", "Journal de la relation client",
+		"Le journal de la relation client, du plus récent au plus ancien : notes, appels, e-mails, événements.",
+		[]route{rInteractions}, func(ctx context.Context, sess *session, in interactionsIn) (any, error) {
+			q := values("client_id", in.ClientID, "source", in.Source, "before", in.Before)
+			return s.call(ctx, sess, request{route: rInteractions, query: q})
+		})
+
+	type projectPageIn struct {
+		ProjectID string `json:"project_id" jsonschema:"Identifiant (UUID) du projet"`
+		Page      int    `json:"page,omitempty" jsonschema:"Page, à partir de 1"`
+	}
+	addRead(s, "list_project_documents", "Documents d'un projet",
+		"Les documents d'un projet (devis, cahier des charges, PV, avenants…), leur version courante et qui l'a acceptée.",
+		[]route{rProjectDocuments}, func(ctx context.Context, sess *session, in projectPageIn) (any, error) {
+			q := url.Values{}
+			paginate(q, pageIn{Page: in.Page})
+			return s.callWithID(ctx, sess, rProjectDocuments, "project_id", in.ProjectID, q)
+		})
+
+	type documentIn struct {
+		DocumentID string `json:"document_id" jsonschema:"Identifiant (UUID) du document"`
+	}
+	addRead(s, "get_document", "Ouvrir un document",
+		"Un document de projet, ses versions (brouillon compris) et les accusés du client.",
+		[]route{rDocument}, func(ctx context.Context, sess *session, in documentIn) (any, error) {
+			return s.callWithID(ctx, sess, rDocument, "document_id", in.DocumentID, nil)
+		})
+
+	type reportIn struct {
+		ReportID string `json:"acceptance_report_id" jsonschema:"Identifiant (UUID) du PV de recette"`
+	}
+	addRead(s, "get_acceptance_report", "Ouvrir un PV de recette",
+		"Un PV de recette : livrables, envois, réponse du client et réserves. Les réserves sont écrites par le client.",
+		[]route{rReport}, func(ctx context.Context, sess *session, in reportIn) (any, error) {
+			return s.callWithID(ctx, sess, rReport, "acceptance_report_id", in.ReportID, nil)
+		})
+
+	type amendmentIn struct {
+		AmendmentID string `json:"amendment_id" jsonschema:"Identifiant (UUID) de l'avenant"`
+	}
+	addRead(s, "get_amendment", "Ouvrir un avenant",
+		"Un avenant, la réponse du client et, accepté, ce que son report changerait au projet.",
+		[]route{rAmendment}, func(ctx context.Context, sess *session, in amendmentIn) (any, error) {
+			return s.callWithID(ctx, sess, rAmendment, "amendment_id", in.AmendmentID, nil)
+		})
 }
 
 // addRead declare un outil de lecture.
@@ -258,7 +346,7 @@ func registerReadTools(s *Server) {
 // commentaires peuvent venir d'un client, d'un e-mail ou d'un webhook. Seuls
 // les outils qui ne rendent que des informations de l'agence y echappent.
 func addRead[In any](s *Server, name, title, description string, routes []route, h func(context.Context, *session, In) (any, error)) {
-	s.kinds[name] = false
+	s.scopes[name] = usecase.ScopeRead
 	s.open(routes...)
 	marked := func(ctx context.Context, sess *session, in In) (any, error) {
 		out, err := h(ctx, sess, in)
@@ -280,8 +368,9 @@ var trustedTools = map[string]bool{"whoami": true, "list_people": true, "get_tim
 // wrap relie un gestionnaire d'outil a la session et le journalise : nom,
 // connexion, duree, issue. Jamais les arguments.
 //
-// C'est ici que la portee d'ecriture fait foi : la barriere la verifie aussi,
-// mais seulement pour proposer de reconnecter.
+// C'est ici que la portee de l'outil fait foi : la barriere la verifie aussi,
+// mais seulement pour proposer de reconnecter. Un outil sans portee declaree
+// est refuse.
 //
 // Les outils tournent hors du recover de Fiber : une panique y est rattrapee,
 // sans quoi elle ferait tomber le processus.
@@ -291,8 +380,9 @@ func wrap[In any](s *Server, name string, h func(context.Context, *session, In) 
 		if err != nil {
 			return nil, nil, err
 		}
-		if s.kinds[name] && !sess.caller.CanWrite() {
-			return nil, nil, errWriteScope
+		need, declared := s.scopes[name]
+		if !declared || !sess.caller.Has(need) {
+			return nil, nil, fmt.Errorf("%w : l'outil %s demande la portée %s, reconnectez Claude et %s", errScope, name, need, scopeLabel(need))
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
@@ -314,8 +404,8 @@ func wrap[In any](s *Server, name string, h func(context.Context, *session, In) 
 }
 
 var (
-	errWriteScope = errors.New("cette connexion n'a pas le droit de modifier Piilot : reconnectez Claude en autorisant les modifications")
-	errToolPanic  = errors.New("erreur interne de l'outil")
+	errScope     = errors.New("cette connexion n'a pas la portée demandée")
+	errToolPanic = errors.New("erreur interne de l'outil")
 )
 
 // callWithID rappelle une route qui porte un identifiant fourni par Claude.

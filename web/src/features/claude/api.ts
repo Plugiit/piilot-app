@@ -3,6 +3,8 @@ import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query
 import { api, unwrap } from '@/lib/api'
 import type { ClaudeAccount } from '@/types/api'
 
+import type { Scope } from './format'
+
 const key = ['claude', 'me'] as const
 
 /**
@@ -44,7 +46,7 @@ export function consentQuery(id: string) {
 /** Accepte ou refuse la demande ; rend l'adresse ou renvoyer le navigateur. */
 export function useDecide(id: string) {
   return useMutation({
-    mutationFn: async (decision: { approve: boolean; scopes: Array<'piilot:read' | 'piilot:write'> }) =>
+    mutationFn: async (decision: { approve: boolean; scopes: Scope[] }) =>
       unwrap(
         await api.POST('/api/v1/auth/oauth/requests/{id}/decision', {
           params: { path: { id } },

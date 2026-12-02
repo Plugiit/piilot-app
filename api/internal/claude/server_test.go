@@ -149,7 +149,6 @@ func TestBarriereLaissePasserUnJetonValable(t *testing.T) {
 
 func TestEcritureSansPorteeDemandeUnStepUp(t *testing.T) {
 	s, _ := newTestServer(stubAuth{caller: caller(usecase.ScopeRead)})
-	s.kinds["create_task"] = true
 	app := gateApp(s)
 	headers := map[string]string{"Authorization": "Bearer " + goodToken}
 
@@ -205,16 +204,15 @@ func TestLaBarriereNeLaissePasserQueCeQuElleLit(t *testing.T) {
 // commodite, et un jour elle pourrait mal lire un corps.
 func TestLOutilDEcritureRefuseUneConnexionEnLecture(t *testing.T) {
 	s, _ := newTestServer(stubAuth{})
-	s.kinds["create_task"] = true
 	called := false
 	handler := wrap(s, "create_task", func(context.Context, *session, noIn) (any, error) {
 		called = true
 		return map[string]any{}, nil
 	})
 	req := &mcp.CallToolRequest{Extra: &mcp.RequestExtra{TokenInfo: &auth.TokenInfo{
-		Extra: map[string]any{"session": &session{caller: caller(usecase.ScopeRead)}},
+		Extra: map[string]any{"session": &session{caller: caller(usecase.ScopeRead, usecase.ScopeSettings)}},
 	}}}
-	if _, _, err := handler(context.Background(), req, noIn{}); !errors.Is(err, errWriteScope) || called {
+	if _, _, err := handler(context.Background(), req, noIn{}); !errors.Is(err, errScope) || called {
 		t.Fatalf("erreur %v, appele %v : l'ecriture doit etre refusee avant l'outil", err, called)
 	}
 }

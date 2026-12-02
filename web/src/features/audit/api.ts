@@ -41,7 +41,7 @@ export const AUDIT_FAMILIES: { value: string; label: string }[] = [
   { value: 'settings.', label: 'Réglages' },
   { value: 'inbound.', label: 'Tri des e-mails' },
   { value: 'system.', label: 'Mises à jour' },
-  { value: 'claude.', label: 'Connexions de Claude' },
+  { value: 'claude.', label: 'Claude : connexions et modifications' },
 ]
 
 /** Une action, dans les mots de l'ecran. */
@@ -97,4 +97,5 @@ export const AUDIT_ACTION: Record<string, string> = {
   'claude.disconnected': 'Claude déconnecté',
   'claude.refresh_reused': 'Claude coupé (jeton rejoué)',
   'claude.code_reused': 'Claude coupé (code rejoué)',
+  'claude.tool_write': 'Modification par Claude',
 }

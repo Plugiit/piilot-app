@@ -4056,7 +4056,7 @@ export interface paths {
         put?: never;
         /**
          * Serveur MCP
-         * @description Streamable HTTP sans état, réponses JSON. Un message JSON-RPC par requête : les lots sont refusés. Chaque outil rappelle la route REST de l'interface au nom du compte, avec ses permissions. Sans jeton valable : 401 et WWW-Authenticate (resource_metadata, scope). Outil d'écriture avec un jeton en lecture seule : 403 insufficient_scope. Exige claude.connect. 120 appels par minute et par connexion.
+         * @description Streamable HTTP sans état, réponses JSON. Un message JSON-RPC par requête : les lots sont refusés. Chaque outil rappelle la route REST de l'interface au nom du compte, avec ses permissions. Sans jeton valable : 401 et WWW-Authenticate (resource_metadata, scope). Outil dont la portée manque au jeton (piilot:write ou piilot:settings) : 403 insufficient_scope, le défi garde les portées détenues et ajoute la manquante. Chaque écriture réussie s'inscrit au journal d'audit (claude.tool_write, ou l'action de la route avec l'outil en détail). Exige claude.connect. 120 appels par minute et par connexion.
          */
         post: operations["mcp"];
         /** Non servi */
@@ -4101,7 +4101,7 @@ export interface paths {
         put?: never;
         /**
          * Accepter ou refuser la connexion de Claude
-         * @description Une seule décision par demande, depuis le navigateur qui l'a lancée (cookie piilot_oauth) et l'origine de l'écran de consentement. La lecture est toujours accordée ; l'écriture seulement si elle était demandée et cochée. Exige claude.connect.
+         * @description Une seule décision par demande, depuis le navigateur qui l'a lancée (cookie piilot_oauth) et l'origine de l'écran de consentement. La lecture est toujours accordée ; l'écriture et les réglages, chacun seulement s'il était demandé et coché. Exige claude.connect.
          */
         post: operations["decideOAuthRequest"];
         delete?: never;
@@ -8393,7 +8393,8 @@ export interface components {
             /**
              * @example [
              *       "piilot:read",
-             *       "piilot:write"
+             *       "piilot:write",
+             *       "piilot:settings"
              *     ]
              */
             scopes_supported: string[];
@@ -8459,7 +8460,7 @@ export interface components {
             redirect_host: string;
             /** @description Retour vers la machine locale : tout programme local pourrait l'attendre. */
             local: boolean;
-            scopes: ("piilot:read" | "piilot:write")[];
+            scopes: ("piilot:read" | "piilot:write" | "piilot:settings")[];
             /** Format: date-time */
             expires_at: string;
         };
@@ -8469,7 +8470,7 @@ export interface components {
             /** @example Claude */
             client: string;
             surface: string;
-            scopes: ("piilot:read" | "piilot:write")[];
+            scopes: ("piilot:read" | "piilot:write" | "piilot:settings")[];
             /** Format: date-time */
             created_at: string;
             /** Format: date-time */
@@ -16612,7 +16613,7 @@ export interface operations {
                 state?: string;
                 code_challenge: string;
                 code_challenge_method: "S256";
-                /** @description piilot:read, piilot:write, offline_access. Vide : lecture et écriture. */
+                /** @description piilot:read, piilot:write, piilot:settings, offline_access. Vide : tout ce qui est propose, l'ecran de consentement permet d'en retirer. */
                 scope?: string;
                 /** @description Adresse canonique du serveur MCP (RFC 8707). */
                 resource?: string;
@@ -16917,7 +16918,7 @@ export interface operations {
             content: {
                 "application/json": {
                     approve: boolean;
-                    scopes?: ("piilot:read" | "piilot:write")[];
+                    scopes?: ("piilot:read" | "piilot:write" | "piilot:settings")[];
                 };
             };
         };
