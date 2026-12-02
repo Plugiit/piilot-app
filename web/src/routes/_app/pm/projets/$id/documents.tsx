@@ -12,6 +12,7 @@ import { DocumentPanel } from '@/features/documents/document-panel'
 import { DOCUMENT_KIND, DOCUMENT_STATUS, EXPECTS_LABEL } from '@/features/documents/format'
 import { StageSummary } from '@/features/projects/stage'
 import { StatusPill } from '@/features/projects/ui'
+import { signedDay } from '@/features/signed-copies/format'
 import { formatDateTime } from '@/features/tickets/format'
 import { HttpError } from '@/lib/api'
 import { can, sessionQuery } from '@/lib/auth'
@@ -131,7 +132,12 @@ function ProjectDocumentsPage() {
 
       {data !== undefined && <AmendmentList projectId={id} amendments={data.amendments} />}
 
-      <DocumentPanel documentId={document} onClose={() => open(undefined)} canWrite={can(session, 'documents.write')} />
+      <DocumentPanel
+        documentId={document}
+        onClose={() => open(undefined)}
+        canWrite={can(session, 'documents.write')}
+        canManage={can(session, 'documents.manage')}
+      />
     </div>
   )
 }
@@ -217,7 +223,11 @@ function DocumentRow({ item, onOpen }: { item: ProjectDocumentItem; onOpen: () =
         {item.current === null
           ? '—'
           : item.current.accepted_at !== null
-            ? `Accepté par ${item.current.accepted_by} le ${formatDateTime(item.current.accepted_at)}`
+            ? item.current.accepted_by === '' && item.current.signed_on !== null
+              ? `Signé le ${signedDay(item.current.signed_on)}, exemplaire déposé`
+              : `Accepté par ${item.current.accepted_by} le ${formatDateTime(item.current.accepted_at)}${
+                  item.current.signed_on !== null ? ' · exemplaire signé' : ''
+                }`
             : item.current.first_read_at !== null
               ? `Lu le ${formatDateTime(item.current.first_read_at)}`
               : 'Pas encore ouvert'}

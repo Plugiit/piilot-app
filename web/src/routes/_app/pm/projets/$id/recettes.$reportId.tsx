@@ -20,6 +20,8 @@ import { shortHash } from '@/features/documents/format'
 import { fileSize } from '@/features/portal/format'
 import { parseApiDate } from '@/features/projects/format'
 import { StatusPill } from '@/features/projects/ui'
+import { SignedCopyList } from '@/features/signed-copies/signed-copy-list'
+import { SignedReportDialog } from '@/features/signed-copies/signed-report-dialog'
 import { formatDateTime } from '@/features/tickets/format'
 import { HttpError } from '@/lib/api'
 import { can, sessionQuery } from '@/lib/auth'
@@ -31,7 +33,8 @@ import type { AcceptanceItem, AcceptanceReportDetail } from '@/types/api'
  * Au brouillon, on choisit les livrables et on ajuste les conditions ; a
  * l'emission, le contenu se fige avec son empreinte et le client est prevenu.
  * Ensuite l'ecran suit la recette : relances, reponse, reserves et leurs
- * tickets, garantie.
+ * tickets, garantie. L'admin y depose aussi l'exemplaire que le client a
+ * signe hors de Piilot (1.7.2).
  */
 export const Route = createFileRoute('/_app/pm/projets/$id/recettes/$reportId')({
   loader: ({ context, params }) => context.queryClient.ensureQueryData(acceptanceReportQuery(params.reportId)),
@@ -58,6 +61,7 @@ function AcceptanceReportPage() {
 
   const status = ACCEPTANCE_STATUS[report.status]
   const canWrite = can(session, 'documents.write')
+  const canManage = can(session, 'documents.manage')
 
   return (
     <div className="mx-auto flex w-full max-w-[880px] flex-col gap-4 p-4">
@@ -81,12 +85,12 @@ function AcceptanceReportPage() {
 
       {report.status === 'brouillon' ? (
         canWrite ? (
-          <DraftEditor key={report.id} report={report} projectId={id} />
+          <DraftEditor key={report.id} report={report} projectId={id} canManage={canManage} />
         ) : (
           <p className="text-muted-foreground rounded-[12px] border p-4 text-[14px]">Ce PV est en cours de rédaction.</p>
         )
       ) : (
-        <IssuedReport report={report} />
+        <IssuedReport report={report} canManage={canManage} />
       )}
     </div>
   )
@@ -122,7 +126,15 @@ function parseDays(raw: string): number[] {
     .map((part) => Number.parseInt(part, 10))
 }
 
-function DraftEditor({ report, projectId }: { report: AcceptanceReportDetail; projectId: string }) {
+function DraftEditor({
+  report,
+  projectId,
+  canManage,
+}: {
+  report: AcceptanceReportDetail
+  projectId: string
+  canManage: boolean
+}) {
   const update = useUpdateAcceptanceReport(report.id)
   const issue = useIssueAcceptanceReport(report.id)
   const remove = useDeleteAcceptanceReport(report.id)
@@ -356,8 +368,54 @@ function DraftEditor({ report, projectId }: { report: AcceptanceReportDetail; pr
             </Button>
           </>
         )}
+        {canManage && !report.is_internal && !confirming && (
+          <div className="flex flex-col items-start gap-2 border-t pt-3">
+            <p className="text-muted-foreground text-[13px]">
+              Le client a déjà signé ce PV hors de Piilot ? Émettez-le avec son exemplaire signé : rien ne part par e-mail
+              {report.portal_recipients === 0 && ', et aucun compte du portail n’est nécessaire'}.
+            </p>
+            <SignedReportDialog report={report} disabled={busy || dirty || report.items.length === 0} />
+          </div>
+        )}
       </section>
     </form>
+  )
+}
+
+/**
+ * L'exemplaire signe hors plateforme : l'issue qu'il a portee quand le client
+ * n'a pas repondu sur le portail, le fichier et son remplacement, et le
+ * depot pour l'admin.
+ */
+function SignedSection({ report, canManage }: { report: AcceptanceReportDetail; canManage: boolean }) {
+  const copies = report.signed_copies
+  const decisive = copies.find((c) => c.decision !== null)
+  const inForce = copies.some((c) => c.replaced_at === null)
+  const actionable = canManage && !inForce && report.status !== 'refuse'
+  if (copies.length === 0 && !actionable) return null
+
+  return (
+    <section aria-labelledby="signed-title" className="flex flex-col gap-2 rounded-[12px] border p-4 text-[14px]">
+      <h2 id="signed-title" className="text-[15px] font-medium">
+        {decisive !== undefined && decisive.decision !== null
+          ? `${ACCEPTANCE_OUTCOME[decisive.decision as keyof typeof ACCEPTANCE_OUTCOME]} d’après l’exemplaire signé hors plateforme`
+          : 'Exemplaire signé'}
+      </h2>
+      {decisive !== undefined && decisive.reason !== '' && <p className="whitespace-pre-line">Motif : {decisive.reason}</p>}
+      {copies.length === 0 && (
+        <p className="text-muted-foreground">
+          {report.status === 'en_attente'
+            ? 'Le client a renvoyé ce PV signé par e-mail ou par courrier ? Déposez l’exemplaire : il vaut sa réponse.'
+            : 'Le client a aussi renvoyé ce PV signé ? Joignez l’exemplaire, sans changer l’issue enregistrée.'}
+        </p>
+      )}
+      <SignedCopyList copies={copies} restricted={false} canManage={canManage} />
+      {actionable && (
+        <div className="self-start">
+          <SignedReportDialog report={report} />
+        </div>
+      )}
+    </section>
   )
 }
 
@@ -407,7 +465,7 @@ function Warning({ text }: { text: string }) {
 
 // --- Emis ---------------------------------------------------------------------------
 
-function IssuedReport({ report }: { report: AcceptanceReportDetail }) {
+function IssuedReport({ report, canManage }: { report: AcceptanceReportDetail; canManage: boolean }) {
   const warranty = parseApiDate(report.warranty_ends_on)
   // Clos, le PV a valide les versions en attente ; celles en retours le
   // restent, et l'equipe doit le voir.
@@ -496,6 +554,8 @@ function IssuedReport({ report }: { report: AcceptanceReportDetail }) {
           </p>
         </section>
       )}
+      <SignedSection report={report} canManage={canManage} />
+
       {report.outcome === 'tacite' && report.decided_at !== null && (
         <p className="rounded-[12px] border p-4 text-[14px]">
           Réputé accepté sans réserves le {formatDateTime(report.decided_at)}, faute de réponse après relances.

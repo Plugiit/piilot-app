@@ -162,6 +162,9 @@ func run(cfg config.Config, log *slog.Logger) error {
 	acceptanceService.SetMail(cfg.URLFor(spaces.Client), sender.Configured())
 	amendmentService := usecase.NewAmendmentService(pool, notifyBus)
 	amendmentService.SetMail(cfg.URLFor(spaces.Client), sender.Configured())
+	// Exemplaires signes hors plateforme : deposes par l'admin, ils publient
+	// ou emettent la piece au besoin, sans e-mail au client.
+	signedCopyService := usecase.NewSignedCopyService(pool, documentService, acceptanceService, amendmentService, notifyBus, log)
 	portalService.SetLinkSecret(cfg.JWTSecret)
 
 	// Le bot Discord : ses cles, la liaison des comptes et le flux qu'il relit.
@@ -223,6 +226,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 		Documents:     handler.NewDocuments(documentService),
 		Acceptance:    handler.NewAcceptance(acceptanceService),
 		Amendments:    handler.NewAmendments(amendmentService),
+		SignedCopies:  handler.NewSignedCopies(signedCopyService),
 		Portal:        handler.NewPortal(portalService),
 		Services:      handler.NewServices(usecase.NewServiceService(pool)),
 		SidebarApps:   handler.NewSidebarApps(usecase.NewSidebarAppService(pool, files)),
@@ -383,7 +387,10 @@ func newApp(cfg config.Config, log *slog.Logger) *fiber.App {
 		// Le plafond du serveur suit celui des pieces jointes, avec un Mo de
 		// marge pour l'enveloppe multipart. Sans ce reglage, Fiber refuserait
 		// a 4 Mo par defaut, bien avant la limite annoncee a l'utilisateur.
-		BodyLimit: int(cfg.MaxUploadMiB+1) * (1 << 20),
+		// Deux fois : un document deja signe arrive avec son original et son
+		// exemplaire dans une seule requete (1.7.2). Chaque fichier reste
+		// plafonne a MAX_UPLOAD_MIB a l'ecriture.
+		BodyLimit: int(2*cfg.MaxUploadMiB+1) * (1 << 20),
 		// L'application est toujours derriere un proxy : la passerelle de
 		// Piilot, celui de Coolify, ou celui que l'on met devant. L'adresse
 		// de l'appelant se lit donc dans X-Forwarded-For, mais seulement

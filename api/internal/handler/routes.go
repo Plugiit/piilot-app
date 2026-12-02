@@ -24,6 +24,7 @@ type Deps struct {
 	Documents     *Documents
 	Acceptance    *Acceptance
 	Amendments    *Amendments
+	SignedCopies  *SignedCopies
 	Services      *Services
 	SidebarApps   *SidebarApps
 	TimeEntries   *TimeEntries
@@ -178,6 +179,8 @@ func registerClientRoutes(r fiber.Router, deps Deps) {
 	// Avenants : la page d'un avenant emis, et la reponse du client.
 	r.Get("/amendments/:id", deps.Guard.RequirePermission("documents.read"), deps.Amendments.PortalGet)
 	r.Post("/amendments/:id/decision", deps.Guard.RequirePermission("documents.acknowledge"), deps.Amendments.Decide)
+	// L'exemplaire signe hors plateforme en vigueur d'une piece du client.
+	r.Get("/signed-copies/:id/file", deps.Guard.RequirePermission("documents.read"), deps.SignedCopies.PortalDownload)
 
 	// Support : les demandes du client. Les notes internes de l'equipe n'en
 	// sortent jamais, la requete les ecarte elle-meme.
@@ -612,6 +615,18 @@ func registerAdminRoutes(r fiber.Router, deps Deps) {
 	amendments.Post("/:id/issue", deps.Guard.RequirePermission("documents.write"), deps.Amendments.Issue)
 	amendments.Post("/:id/withdraw", deps.Guard.RequirePermission("documents.write"), deps.Amendments.Withdraw)
 	amendments.Post("/:id/apply", deps.Guard.RequirePermission("projects.write"), deps.Amendments.Apply)
+
+	// Exemplaires signes hors plateforme (1.7.2) : deposer vaut decision du
+	// client, c'est un geste d'admin (documents.manage). Lire suit les droits
+	// de l'original (budgets.read pour ce qui porte des montants, dans le
+	// service).
+	projects.Post("/:id/documents/signed", deps.Guard.RequirePermission("documents.manage"), deps.SignedCopies.CreateDocument)
+	versions.Post("/:id/signed-copy", deps.Guard.RequirePermission("documents.manage"), deps.SignedCopies.SignVersion)
+	acceptance.Post("/:id/signed-copy", deps.Guard.RequirePermission("documents.manage"), deps.SignedCopies.SignAcceptance)
+	amendments.Post("/:id/signed-copy", deps.Guard.RequirePermission("documents.manage"), deps.SignedCopies.SignAmendment)
+	signed := r.Group("/signed-copies")
+	signed.Get("/:id/file", deps.Guard.RequirePermission("documents.read"), deps.SignedCopies.Download)
+	signed.Post("/:id/replacement", deps.Guard.RequirePermission("documents.manage"), deps.SignedCopies.Replace)
 
 	// Livrables.
 	//

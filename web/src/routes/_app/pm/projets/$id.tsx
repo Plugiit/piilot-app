@@ -725,7 +725,9 @@ function ProjectLayout() {
             ) : surLivrables ? (
               can(session, 'deliverables.write') && <NewDeliverableDialog projectId={project.id} />
             ) : surDocuments ? (
-              can(session, 'documents.write') && <NewDocumentDialog projectId={project.id} commercial={seesBudget} />
+              can(session, 'documents.write') && (
+                <NewDocumentDialog projectId={project.id} commercial={seesBudget} canManage={can(session, 'documents.manage')} />
+              )
             ) : (
               <>
                 <ViewSwitch />

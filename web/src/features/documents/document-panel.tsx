@@ -18,6 +18,10 @@ import { DOCUMENT_KIND, DOCUMENT_STATUS, EXPECTS_LABEL, shortHash } from '@/feat
 import { matchVersion, sha256Hex } from '@/features/documents/verify'
 import { fileSize } from '@/features/portal/format'
 import { StatusPill } from '@/features/projects/ui'
+import { useSignDocumentVersion } from '@/features/signed-copies/api'
+import { dayOf } from '@/features/signed-copies/format'
+import { SignedCopyDialog } from '@/features/signed-copies/signed-copy-dialog'
+import { SignedCopyList } from '@/features/signed-copies/signed-copy-list'
 import { formatDateTime } from '@/features/tickets/format'
 import { HttpError } from '@/lib/api'
 import type { DocumentVersionEntry, ProjectDocumentDetail } from '@/types/api'
@@ -25,7 +29,8 @@ import type { DocumentVersionEntry, ProjectDocumentDetail } from '@/types/api'
 /**
  * Le panneau d'un document : ses versions, ce que le client en a dit, et les
  * gestes de l'agence (publier, deposer une nouvelle version, jeter un
- * brouillon).
+ * brouillon). L'admin (documents.manage) y depose aussi l'exemplaire signe
+ * que le client a renvoye hors de Piilot.
  *
  * Il s'ouvre par `?document=` dans l'adresse de l'onglet : un document se
  * partage par son lien.
@@ -34,15 +39,20 @@ export function DocumentPanel({
   documentId,
   onClose,
   canWrite,
+  canManage = false,
 }: {
   documentId: string | undefined
   onClose: () => void
   canWrite: boolean
+  /** documents.manage : deposer et remplacer un exemplaire signe. */
+  canManage?: boolean
 }) {
   return (
     <Sheet open={documentId !== undefined} onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="w-full overflow-y-auto sm:max-w-[560px]">
-        {documentId !== undefined && <PanelBody documentId={documentId} onClose={onClose} canWrite={canWrite} />}
+        {documentId !== undefined && (
+          <PanelBody documentId={documentId} onClose={onClose} canWrite={canWrite} canManage={canManage} />
+        )}
       </SheetContent>
     </Sheet>
   )
@@ -52,7 +62,17 @@ function failure(error: unknown, fallback: string) {
   toast.error(error instanceof HttpError ? error.message : fallback)
 }
 
-function PanelBody({ documentId, onClose, canWrite }: { documentId: string; onClose: () => void; canWrite: boolean }) {
+function PanelBody({
+  documentId,
+  onClose,
+  canWrite,
+  canManage,
+}: {
+  documentId: string
+  onClose: () => void
+  canWrite: boolean
+  canManage: boolean
+}) {
   const { data: doc, isError, error } = useQuery(documentQuery(documentId))
 
   if (isError) {
@@ -70,6 +90,7 @@ function PanelBody({ documentId, onClose, canWrite }: { documentId: string; onCl
   const draft = doc.versions.find((v) => v.published_at === null)
   const published = doc.versions.filter((v) => v.published_at !== null)
   const writable = canWrite && !doc.restricted
+  const signable = canManage && !doc.restricted && doc.expects === 'acceptation'
 
   return (
     <div className="flex flex-col gap-5 pb-6">
@@ -93,13 +114,15 @@ function PanelBody({ documentId, onClose, canWrite }: { documentId: string; onCl
 
         {writable && <Actions doc={doc} draft={draft} hasPublished={published.length > 0} onDeleted={onClose} />}
 
+        {signable && <SignedAction doc={doc} draft={draft} />}
+
         <section aria-labelledby="versions-title" className="flex flex-col gap-3">
           <h3 id="versions-title" className="text-[14px] font-medium">
             Versions
           </h3>
           <ol className="flex flex-col gap-3">
             {doc.versions.map((version) => (
-              <VersionCard key={version.id} version={version} restricted={doc.restricted} />
+              <VersionCard key={version.id} version={version} restricted={doc.restricted} canManage={canManage} />
             ))}
           </ol>
         </section>
@@ -232,7 +255,90 @@ function Actions({
   )
 }
 
-function VersionCard({ version, restricted }: { version: DocumentVersionEntry; restricted: boolean }) {
+/**
+ * Deposer l'exemplaire signe que le client a renvoye hors de Piilot. Sur un
+ * brouillon, la version est publiee en meme temps, sans e-mail ; sur la
+ * version en attente, elle devient acceptee ; sur une version deja acceptee,
+ * l'exemplaire la complete.
+ */
+function SignedAction({ doc, draft }: { doc: ProjectDocumentDetail; draft: DocumentVersionEntry | undefined }) {
+  const sign = useSignDocumentVersion()
+  const current = doc.versions.find((v) => v.current)
+  const target = draft ?? current
+  if (target === undefined) return null
+  // Un exemplaire en vigueur se remplace depuis sa carte.
+  if (draft === undefined && target.signed_copies.some((c) => c.replaced_at === null)) return null
+
+  const accepted = draft === undefined && target.accepted_at !== null
+  const copy =
+    draft !== undefined
+      ? {
+          trigger: 'Publier avec l’exemplaire signé',
+          title: 'Publier avec l’exemplaire signé',
+          description: (
+            <p>
+              Le brouillon est publié déjà accepté, à la date de signature. Le client ne reçoit ni l’e-mail « nouveau document »
+              ni demande d’acceptation ; il voit l’original et l’exemplaire signé dans son espace.
+            </p>
+          ),
+          submit: 'Publier et déposer',
+          success: 'Version publiée et acceptée',
+        }
+      : accepted
+        ? {
+            trigger: 'Ajouter l’exemplaire signé',
+            title: 'Ajouter l’exemplaire signé',
+            description: (
+              <p>
+                Le client a déjà accepté cette version sur son espace. L’exemplaire signé la complète, sans changer la décision ni
+                sa date.
+              </p>
+            ),
+            submit: 'Déposer l’exemplaire',
+            success: 'Exemplaire signé ajouté',
+          }
+        : {
+            trigger: 'Déposer l’exemplaire signé',
+            title: 'Déposer l’exemplaire signé',
+            description: (
+              <p>
+                Le client a renvoyé la version {target.numero ?? ''} signée hors de Piilot. Le dépôt vaut son acceptation, à la date de
+                signature.
+              </p>
+            ),
+            submit: 'Déposer et accepter',
+            success: 'Exemplaire déposé : la version est acceptée',
+          }
+
+  return (
+    <section aria-label="Exemplaire signé" className="flex flex-col items-start gap-2 rounded-[12px] border p-3">
+      <p className="text-muted-foreground text-[13px]">
+        {accepted
+          ? 'Le client a aussi renvoyé cette version signée ? Joignez l’exemplaire à son acceptation.'
+          : 'Le client l’a signé hors de Piilot, par e-mail ou par courrier ? Déposez l’exemplaire : il vaut son acceptation.'}
+      </p>
+      <SignedCopyDialog
+        trigger={copy.trigger}
+        title={copy.title}
+        description={copy.description}
+        submitLabel={copy.submit}
+        success={copy.success}
+        minDate={draft === undefined && target.published_at !== null ? dayOf(target.published_at) : undefined}
+        onSubmit={(values) => sign.mutateAsync({ versionId: target.id, values })}
+      />
+    </section>
+  )
+}
+
+function VersionCard({
+  version,
+  restricted,
+  canManage,
+}: {
+  version: DocumentVersionEntry
+  restricted: boolean
+  canManage: boolean
+}) {
   return (
     <li className="flex flex-col gap-2 rounded-[12px] border p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -257,6 +363,8 @@ function VersionCard({ version, restricted }: { version: DocumentVersionEntry; r
       </p>
 
       <Fingerprint hash={version.sha256} />
+
+      <SignedCopyList copies={version.signed_copies} restricted={restricted} canManage={canManage} />
 
       {version.acknowledgements.length > 0 && (
         <ul className="flex flex-col gap-1.5 border-t pt-2">

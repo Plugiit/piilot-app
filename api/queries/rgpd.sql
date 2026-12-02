@@ -268,6 +268,31 @@ WHERE m.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = sqlc.arg(
 ORDER BY m.id
 LIMIT sqlc.arg('page_size');
 
+-- name: RgpdClientSignedCopies :many
+-- Client : les exemplaires signes deposes sur ses projets, empreintes
+-- comprises, sans l'identite du salarie qui les a deposes ni le motif d'un
+-- remplacement (il peut nommer un autre client). Un exemplaire remplace a pu
+-- etre le fichier d'un autre client : il se reduit a ce qui le situe, et dit
+-- si ce fichier a ete efface pour cette raison.
+SELECT s.id AS id,
+       (CASE WHEN EXISTS (SELECT 1 FROM signed_copies n WHERE n.replaces_id = s.id)
+            THEN jsonb_build_object(
+                'id', s.id, 'created_at', s.created_at, 'project_id', s.project_id,
+                'document_version_id', s.document_version_id, 'acceptance_report_id', s.acceptance_report_id,
+                'amendment_id', s.amendment_id, 'signed_on', s.signed_on, 'channel', s.channel,
+                'replaced', true, 'file_erased_at', s.file_erased_at)
+            ELSE to_jsonb(s) - 'storage_key'::text - 'uploaded_by'::text - 'uploader_email'::text
+                 - 'uploader_name'::text - 'replace_reason'::text || jsonb_build_object(
+                'sha256', encode(s.sha256, 'hex'),
+                'original_sha256', encode(s.original_sha256, 'hex'),
+                'replaced', false)
+       END)::jsonb AS data
+FROM signed_copies s
+WHERE s.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = sqlc.arg('subject')::uuid)
+  AND s.id > sqlc.arg('after')::uuid
+ORDER BY s.id
+LIMIT sqlc.arg('page_size');
+
 -- name: RgpdClientStageOverrides :many
 -- Client : les passages d'etape de ses projets faits malgre un manque.
 SELECT o.id AS id, to_jsonb(o)::jsonb AS data
@@ -279,8 +304,10 @@ LIMIT sqlc.arg('page_size');
 
 -- name: RgpdClientFiles :many
 -- Client : TOUS les fichiers du client (pieces jointes des projets, des taches
--- et des tickets, logo de chaque projet, versions des documents de projet). Source unique : l'archive
--- d'export les ajoute, et l'effacement releve ses cles ici pour les supprimer.
+-- et des tickets, logo de chaque projet, versions des documents de projet,
+-- exemplaires signes en vigueur). Source unique : l'archive
+-- d'export les ajoute, et l'effacement releve ses cles ici pour les supprimer
+-- (plus celles des exemplaires remplaces : RgpdClientReplacedSignedCopyKeys).
 SELECT f.id, f.filename, f.storage_key FROM (
     SELECT a.id, a.filename, a.storage_key FROM attachments a WHERE (a.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = sqlc.arg('subject')::uuid)
        OR a.task_id IN (SELECT t.id FROM tasks t JOIN projects p ON p.id = t.project_id WHERE p.client_id = sqlc.arg('subject')::uuid)
@@ -296,6 +323,15 @@ SELECT f.id, f.filename, f.storage_key FROM (
     JOIN project_documents d ON d.id = v.document_id
     JOIN projects p ON p.id = d.project_id
     WHERE p.client_id = sqlc.arg('subject')::uuid
+    UNION ALL
+    -- Les exemplaires signes en vigueur. Un exemplaire remplace a pu etre un
+    -- fichier depose par erreur, celui d'un autre client : il ne part pas
+    -- dans l'export, et l'effacement releve sa cle a part.
+    SELECT s.id, s.filename, s.storage_key
+    FROM signed_copies s
+    JOIN projects p ON p.id = s.project_id
+    WHERE p.client_id = sqlc.arg('subject')::uuid
+      AND NOT EXISTS (SELECT 1 FROM signed_copies n WHERE n.replaces_id = s.id)
 ) f
 WHERE f.id > sqlc.arg('after')::uuid
 ORDER BY f.id

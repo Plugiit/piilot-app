@@ -2,6 +2,8 @@
 
 > **Statut : conception validée le 27 novembre 2026**, questions ouvertes
 > comprises (voir [Décisions](#décisions)). Réalisation par lots (§ 9).
+> Complétée en 1.7.1 (livrables validés à la clôture du PV, § 1.3) et en
+> 1.7.2 (exemplaires signés hors plateforme, § 1.7).
 > Références : ROADMAP 1.7.0, décisions D1, D6, D9, D15 et D16.
 
 ## En bref
@@ -23,6 +25,11 @@
   (destinataires figés). Le PV est réputé accepté si toutes les relances sont
   parties et le délai écoulé. Sans compte du portail, pas de relance, donc pas
   de recette tacite.
+- **Signé hors plateforme (1.7.2).** Quand le client renvoie un devis, un PV
+  ou un avenant signé par e-mail ou par courrier, l'admin dépose l'exemplaire
+  signé à côté de l'original. Le dépôt vaut la décision du client, mais ce
+  n'est pas un accusé : il s'écrit dans sa propre table, sans phrase validée
+  ni adresse IP du client (§ 1.7).
 - **Aucune dépendance nouvelle.** `crypto/sha256`, `archive/zip` et
   `encoding/json` suffisent. Pas de génération de PDF : le PV et l'avenant
   sont des pages, et leur contenu exact est conservé en octets.
@@ -35,9 +42,10 @@
    l'empreinte et la phrase. Le journal le double pour l'administration.
 2. **Accuser exige un compte connecté du client** (D9). Pas de lien public
    comme `/public/deliverables/:id/review`, pas d'accusé saisi par l'équipe
-   « pour le compte » du client, contrairement aux livrables. Un PV signé sur
-   papier se traite en passant outre, avec le scan déposé (voir
-   [Hors périmètre](#hors-périmètre-et-non-retenu)).
+   « pour le compte » du client, contrairement aux livrables. Une pièce signée
+   hors plateforme se dépose comme **exemplaire signé** (1.7.2, § 1.7) : la
+   preuve reste distincte, « exemplaire signé hors plateforme, déposé par X »,
+   et n'imite jamais un accusé.
 3. **Le client accepte ce qu'il a vu.** Le portail renvoie l'empreinte
    affichée avec le clic. Si la version a changé entre l'affichage et le clic,
    le serveur répond 409 au lieu d'enregistrer un accusé sur un autre contenu.
@@ -601,6 +609,11 @@ CREATE INDEX project_stage_overrides_project_idx ON project_stage_overrides (pro
 
 ### 1.6 Agrégats tenus par déclencheur
 
+Depuis la 1.7.2, l'insertion d'un exemplaire signé qui porte une décision
+écrit les mêmes colonnes qu'un accusé (`accepted_at` d'une version, `outcome`
+et `decided_at` d'un PV ou d'un avenant), par son propre déclencheur
+(§ 1.7). Les agrégats ci-dessous suivent sans code de plus.
+
 | Colonne | Mise à jour par | Lue par |
 |---|---|---|
 | `project_document_versions.first_read_at`, `accepted_at` | insertion d'un accusé | onglet Documents, contrôle des étapes |
@@ -613,6 +626,132 @@ CREATE INDEX project_stage_overrides_project_idx ON project_stage_overrides (pro
 Toutes ces écritures passent par une fonction
 `refresh_project_client_actions(project_id)`, qui recompte une poignée de
 lignes à l'écriture, comme `refresh_client_ticket_stats`.
+
+### 1.7 Exemplaires signés hors plateforme (1.7.2)
+
+Le client a pu signer un devis sur papier, renvoyer un PV signé par e-mail, ou
+signer un avenant dans un outil de signature tiers. L'admin dépose alors
+l'exemplaire signé à côté de l'original, et ce dépôt vaut la décision du
+client. Pièces concernées : les documents à accepter (devis, cahier des
+charges, contrat, DPA, cession), le PV de recette et l'avenant.
+
+```sql
+CREATE TABLE signed_copies (
+    id                   uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+    created_at           timestamptz NOT NULL DEFAULT now(),
+    project_id           uuid NOT NULL REFERENCES projects (id),
+    -- Exactement une cible, sans cascade, comme un accuse.
+    document_version_id  uuid REFERENCES project_document_versions (id),
+    acceptance_report_id uuid REFERENCES acceptance_reports (id),
+    amendment_id         uuid REFERENCES project_amendments (id),
+    -- Empreinte de l'original signe, recopiee et verifiee a l'insertion.
+    original_sha256      bytea NOT NULL,
+    -- accepte (version, avenant) ; sans_reserves, avec_reserves, refus (PV).
+    -- Nulle pour un complement ou un remplacement.
+    decision             text,
+    input                jsonb NOT NULL DEFAULT '{}'::jsonb,   -- reserves, motif
+    signed_on            date NOT NULL,                         -- date la decision
+    channel              text NOT NULL,   -- email, courrier, signature_electronique, autre
+    note                 text NOT NULL DEFAULT '',
+    filename, content_type, size_bytes, storage_key, sha256,   -- le PDF signe
+    uploaded_by          uuid REFERENCES users (id) ON DELETE SET NULL,
+    uploader_email       text NOT NULL,
+    uploader_name        text NOT NULL,
+    -- Remplacement d'un fichier errone, chaine lineaire.
+    replaces_id          uuid UNIQUE REFERENCES signed_copies (id),
+    replace_reason       text NOT NULL DEFAULT '',              -- 10 caracteres au moins
+    -- Piece d'un autre client, effacee au remplacement : la ligne reste, sans
+    -- fichier, nom ni note.
+    file_erased_at       timestamptz
+);
+-- Un seul premier depot par cible : signed_copies_{version,report,amendment}_unique.
+```
+
+**Ce que le dépôt fait**
+
+| Pièce | État | Effet |
+|---|---|---|
+| Version de document | brouillon | publiée en même temps, **sans e-mail** « nouveau document », puis acceptée |
+| | publiée, courante, en attente | acceptée |
+| | déjà acceptée (portail) | **complément** : la décision et sa date ne changent pas |
+| | dépassée par une version plus récente | 409 `VERSION_OUTDATED` |
+| PV | brouillon | émis en même temps, **sans e-mail ni compte du portail exigé**, puis reçoit l'issue de l'exemplaire |
+| | en attente | reçoit l'issue de l'exemplaire |
+| | accepté (avec ou sans réserves) ou réputé accepté | **complément**, sans issue ; une issue saisie rend 409 `REPORT_DECIDED` |
+| | refusé | 409 `DECISION_REFUSED` : l'exemplaire va sur le PV suivant |
+| Avenant | brouillon chiffré | émis en même temps, sans e-mail ni compte du portail exigé, puis accepté |
+| | en attente | accepté |
+| | déjà accepté | complément |
+| | refusé ou retiré | 409 `DECISION_REFUSED` |
+
+- **La date de la décision est la date de signature** saisie (minuit, fuseau
+  de l'application), pas celle du dépôt : elle date l'acceptation du devis et
+  ouvre la garantie du PV. Elle n'est jamais future, et ne précède pas la
+  publication ou l'émission d'une pièce déjà publiée. Une pièce publiée ou
+  émise avec son exemplaire peut avoir été signée avant d'arriver dans Piilot
+  (projet repris) ; un plancher au 1er janvier 2000 arrête seulement une faute
+  de frappe qui neutraliserait la garantie d'un PV.
+- **Un déclencheur pose la décision**, comme celui des accusés : la garde des
+  versions (dates « venues d'un déclencheur ») et celle des PV (issue qui ne
+  se réécrit pas) restent valables. Le blocage d'étape, ce qui attend le
+  client, la clôture du PV, la garantie et la validation des livrables de la
+  1.7.1 suivent sans code de plus. Un autre déclencheur refait les contrôles
+  de la cible : projet, empreinte de l'original, état attendu. Une ligne qui
+  porte une décision l'a posée, ou l'insertion échoue : elle ne peut pas
+  s'attribuer une décision prise entre-temps.
+- **PV** : l'admin choisit l'issue que porte l'exemplaire. Les réserves, ou les
+  points d'un refus, deviennent des tickets `anomalie` visibles du client,
+  **ouverts au nom de l'admin**. Les livrables validés par un PV signé hors
+  plateforme n'ont pas d'auteur, comme pour un PV réputé accepté.
+- **Avenant** : l'exemplaire vaut acceptation ; le report sur le projet reste
+  le geste de l'admin, comme aujourd'hui.
+- **Pas de faux accusé.** Aucune ligne n'entre dans `acknowledgements` : ni
+  phrase validée, ni adresse IP du client. La ligne nomme l'admin qui a
+  déposé, avec son adresse et son nom figés. Le journal d'audit reçoit
+  `document.signed_copy_added`, `acceptance.signed_copy_added` ou
+  `amendment.signed_copy_added`, écrit **dans la transaction** du dépôt, avec
+  l'IP de l'admin, la date de signature, le canal et l'empreinte.
+- **Remplacement** d'un fichier erroné : un nouveau dépôt qui remplace le
+  précédent, avec un motif d'au moins 10 caractères. L'ancien reste en base,
+  au dossier de preuve et à l'écran de l'agence, marqué « remplacé » avec le
+  motif. Seuls le fichier et la note changent ; la date de signature, le canal
+  et l'issue restent ceux du premier dépôt. Le client ne voit plus que le
+  nouveau : l'ancien a pu être le fichier d'un autre client. Pour la même
+  raison, le fichier remplacé ne s'ouvre plus qu'avec `documents.manage`.
+- **Fichier d'un autre client** (décision 16) : au remplacement, l'admin peut
+  cocher « ce fichier concerne un autre client ». Le fichier remplacé quitte
+  alors le disque, après la validation de la transaction, et son nom et la
+  note partent avec lui. Sa ligne reste, avec ses dates, son empreinte et le
+  motif (porté par la ligne qui la remplace), marquée « fichier effacé : pièce
+  d'un autre client » (`file_erased_at`) ; `signed_copy.file_erased` entre au
+  journal, avec l'empreinte et l'IP de l'admin. La garde n'admet l'effacement
+  qu'une fois, dans la transaction du remplacement : il ne se fait pas après
+  coup, et rien ne revient. Le téléchargement rend 410 `SIGNED_COPY_ERASED`,
+  le dossier de preuve garde la ligne sans le fichier, l'export RGPD la
+  signale. Si le disque refuse l'effacement, ou si le serveur s'arrête
+  entre la validation et l'effacement, le fichier n'est plus jamais servi,
+  et la purge quotidienne le retire encore (`ListErasedSignedCopyKeys`).
+  L'écran demande de ne pas nommer l'autre client dans le motif, qui reste
+  au dossier de ce client ; le journal de l'effacement ne le recopie pas.
+- **Lecture** : les droits de l'original. L'exemplaire d'un devis, d'un
+  contrat, d'une cession ou d'un avenant demande `budgets.read` ; celui d'un
+  cahier des charges, d'un DPA ou d'un PV, `documents.read`. Sans
+  `budgets.read`, l'écran de ces pièces chiffrées montre qu'un exemplaire
+  existe, sans son nom de fichier, sa note ni ses motifs, qui peuvent citer un
+  montant.
+- **Portail** : le client voit l'exemplaire en vigueur à côté de l'original,
+  avec la mention « Signé le …, reçu par e-mail », et le télécharge
+  (`portal.signed_copy_downloaded` au journal). Aucun e-mail ne part au client,
+  ni au dépôt ni en reçu.
+- **Notifications** : les mêmes qu'une décision du portail
+  (`document_accepted`, `acceptance_decided`, `amendment_decided`), à l'équipe
+  du projet, sans l'admin qui dépose ; la charge utile porte `signed_copy`, et
+  la cloche dit « exemplaire signé hors plateforme ». Un complément ou un
+  remplacement ne notifie pas.
+- **En ajout seul**, avec la garde des accusés : seule la clé vers le compte
+  de l'admin se remet à nul quand il disparaît, et le fichier d'un autre
+  client s'efface au remplacement (ci-dessus). L'effacement RGPD le déclare
+  (`piilot.evidence_purge`).
 
 ---
 
@@ -737,7 +876,7 @@ projet a déjà fait pour tous ses invariants inter-tables.
 | `documents.read` | Consulter les documents de projet | ✓ | ✓ | ✓ (ses projets, publiés seulement) |
 | `documents.write` | Déposer et publier des documents, émettre PV et avenants | ✓ | ✓ | — |
 | `documents.acknowledge` | Accuser réception, signer un PV, répondre à un avenant | ✓ (sans effet) | — | ✓ |
-| `documents.manage` | Régler la recette, passer outre une étape, exporter le dossier de preuve | ✓ | — | — |
+| `documents.manage` | Régler la recette, passer outre une étape, déposer et remplacer les exemplaires signés (1.7.2), exporter le dossier de preuve | ✓ | — | — |
 
 Et la permission existante **`budgets.read`** (admin), qui porte D1 :
 
@@ -767,7 +906,7 @@ l'écran n'en montre qu'une partie.
 |---|---|---|---|
 | **Onglet Documents du projet** `/pm/projets/$id/documents` | `GET /admin/projects/:id/documents?page=` | `documents.read` | Étape : manques pour `production` et pour `livre` (fonction SQL), état de `personal_data`, dérogations passées. Documents paginés, avec la version courante et ses accusés. 20 derniers PV, 20 derniers avenants (montant retiré sans `budgets.read`) |
 | | `POST /admin/projects/:id/documents` (multipart) | `documents.write` (+ `budgets.read` pour un type commercial) | Crée le document et son premier brouillon |
-| | `GET /admin/projects/:id/documents/evidence` | `documents.manage` | Dossier de preuve en zip, écrit en flux (`archive/zip`) : PDF publiés, accusés, contenus de PV et d'avenants, relances, dérogations, plus un `MANIFEST.json` des empreintes. Inscrit au journal |
+| | `GET /admin/projects/:id/documents/evidence` | `documents.manage` | Dossier de preuve en zip, écrit en flux (`archive/zip`) : PDF publiés, accusés, contenus de PV et d'avenants, relances, dérogations, exemplaires signés (un fichier effacé, pièce d'un autre client, n'y figure que par sa ligne), plus un `MANIFEST.json` des empreintes. Inscrit au journal |
 | **Panneau d'un document** (`?document=` dans l'URL de l'onglet) | `GET /admin/documents/:id` | `documents.read` | Document, versions (50 dernières), accusés par version (IP et agent pour l'admin seulement) |
 | | `PATCH /admin/documents/:id` | `documents.write` | Titre ; `expects` tant que rien n'est publié |
 | | `DELETE /admin/documents/:id` | `documents.write` | Seulement sans version publiée |
@@ -792,6 +931,12 @@ l'écran n'en montre qu'une partie.
 | | `POST /admin/projects` | idem | Même règle à la création |
 | | `GET /admin/projects/:id` | `projects.read` | Ajoute `personal_data` et `client_actions_pending`. Les manques par étape sont dans l'onglet Documents (`stage`) et dans le 409 d'un passage refusé |
 | **Liste des projets** | `GET /admin/projects` | `projects.read` | Ajoute `client_actions_pending` |
+| **Exemplaires signés** (1.7.2) | `POST /admin/projects/:id/documents/signed` (multipart : original et exemplaire) | `documents.manage` (+ `budgets.read` pour un type commercial) | Document déjà signé : publié accepté, sans e-mail |
+| | `POST /admin/document-versions/:id/signed-copy` (multipart) | `documents.manage` (+ `budgets.read` si commercial) | Brouillon publié et accepté, version en attente acceptée, ou complément |
+| | `POST /admin/acceptance-reports/:id/signed-copy` (multipart + `outcome`, `reservations` en JSON, `reason`) | `documents.manage` | PV émis et décidé, décidé, ou complément |
+| | `POST /admin/amendments/:id/signed-copy` (multipart) | `documents.manage` + `budgets.read` | Avenant émis et accepté, accepté, ou complément |
+| | `POST /admin/signed-copies/:id/replacement` (multipart + `reason`, `other_client`) | `documents.manage` | Remplace un fichier erroné ; avec `other_client=true`, efface l'ancien (pièce d'un autre client) ; 409 `SIGNED_COPY_REPLACED` sur un exemplaire déjà remplacé |
+| | `GET /admin/signed-copies/:id/file` | `documents.read` (+ `budgets.read` si commercial ou avenant ; `documents.manage` si remplacé) | Le PDF, remplacés compris ; 410 `SIGNED_COPY_ERASED` pour un fichier effacé |
 | **Paramètres > Documents** `/parametres/documents` | `GET`, `PUT /admin/documents/settings` (montée avant `/:id`) | `documents.manage` | Relances, délai de recette tacite, garantie. Le serveur refuse une relance à moins de 2 jours de l'échéance |
 
 ### Portail client
@@ -813,6 +958,7 @@ Chaque requête part du client de l'appelant, dans le SQL :
 | **Avenant** `/client/avenants/$id` | `GET /client/amendments/:id` | `documents.read` | Avenant chiffré, ticket d'origine |
 | | `POST /client/amendments/:id/decision` `{decision, reason, sha256}` | `documents.acknowledge` | Accusé |
 | **Ticket** | `GET /client/tickets/:id` | `tickets.read` | Ajoute les avenants émis liés au ticket |
+| **Exemplaire signé** (1.7.2) | `GET /client/signed-copies/:id/file` | `documents.read` | L'exemplaire en vigueur d'une pièce publiée ou émise du client ; un exemplaire remplacé rend 404 |
 
 Le front a aussi un petit outil, **« Vérifier un fichier »**, sur le panneau
 d'un document et sur la page du portail. Il calcule le SHA-256 d'un PDF dans
@@ -855,6 +1001,8 @@ Aucun e-mail ne part pendant une requête HTTP : tout passe par
 | `PATCH /admin/projects/:id` (`onlyIf: stage_override_reason`) | `project.stage_override` (`status`, `stage_override_reason`) |
 | `PUT /admin/documents/settings` | `settings.documents_updated` |
 | (tâches de fond) | `acceptance.tacit`, `evidence.purged` |
+| `GET /client/signed-copies/:id/file` (1.7.2) | `portal.signed_copy_downloaded` |
+| (service, dans la transaction du dépôt, 1.7.2) | `document.signed_copy_added`, `acceptance.signed_copy_added`, `amendment.signed_copy_added`, `signed_copy.replaced`, `signed_copy.file_erased` |
 
 Le téléchargement d'un document par le client avant son acceptation est
 ainsi tracé, sans être exigé.
@@ -879,14 +1027,24 @@ clos, avenant émis, reçu de réponse à un avenant.
 **Export** (module de la 1.5)
 
 - Sujet client : documents (PDF publiés et métadonnées), accusés, PV
-  (contenu, décision, réserves, relances), avenants, dérogations.
+  (contenu, décision, réserves, relances), avenants, dérogations, et
+  exemplaires signés (1.7.2) : le fichier de chacun en vigueur ; pour un
+  exemplaire remplacé, qui a pu être celui d'un autre client, une ligne
+  réduite à ce qui le situe (pièce, date de signature, canal), sans fichier,
+  qui dit si ce fichier a été effacé comme pièce d'un autre client
+  (`file_erased_at`). Ni l'identité du salarié qui a déposé ni le motif d'un
+  remplacement n'y figurent.
 - Sujet compte : les accusés qu'il a donnés et les réserves qu'il a écrites.
 
 **Conservation probatoire** (décisions 1 et 2). Une preuve est conservée
 6 ans après sa date (`EVIDENCE_RETENTION`) : la prescription de 5 ans, plus
 une marge. C'est une conservation pour la constatation et la défense de
 droits en justice (art. 17-3-e). Est « sous conservation » un client qui a au
-moins un accusé, ou un PV tacite, de moins de 6 ans.
+moins un accusé, un PV tacite ou un exemplaire signé (1.7.2, à la date de son
+dépôt) de moins de 6 ans. Au-delà, la purge probatoire vide l'identité de
+l'admin qui a déposé l'exemplaire, comme celle du client dans un accusé ; le
+fichier signé, ses empreintes, ses dates et la décision restent, comme les
+versions publiées.
 
 **Effacement d'un compte** (anonymisation). Le compte est anonymisé comme
 aujourd'hui. Ses accusés gardent l'adresse, le nom, l'IP et l'agent figés, et
@@ -908,7 +1066,9 @@ quand un litige devient possible. Désormais :
 - à l'exécution, l'effacement déclare `piilot.evidence_purge`, supprime
   explicitement les accusés avant les projets (clés en `NO ACTION`), relève
   les `storage_key` des versions de documents et les supprime du disque après
-  le COMMIT, comme les autres fichiers.
+  le COMMIT, comme les autres fichiers. Depuis la 1.7.2, il supprime aussi
+  les exemplaires signés avant les projets, et leurs fichiers, remplacés
+  compris.
 
 À reporter dans `docs/rgpd.md` avec le lot 1 : ce qui est conservé, pourquoi,
 combien de temps, et le refus d'effacement.
@@ -942,9 +1102,14 @@ combien de temps, et le refus d'effacement.
   Unicode, et toujours terminé par `.pdf`.
 - **Montants** : retirés de la réponse côté serveur, jamais seulement masqués
   à l'écran.
+- **Exemplaires signés** (1.7.2) : `documents.manage`, redit par le service ;
+  même contrôle du PDF que les documents (contenu, taille, nom, empreinte à
+  l'écriture). Le portail ne sert que l'exemplaire en vigueur d'une pièce de
+  son client.
 - **Immutabilité** : gardes sur les versions publiées, les PV et avenants
-  émis, les accusés. Les dates de lecture et d'acceptation ne s'écrivent que
-  depuis le déclencheur des accusés ; la version courante est toujours une
+  émis, les accusés et les exemplaires signés. Les dates de lecture et
+  d'acceptation ne s'écrivent que depuis le déclencheur des accusés ou celui
+  des exemplaires signés ; la version courante est toujours une
   version publiée du même document ; un accusé porte le projet et l'empreinte
   de sa version, vérifiés à l'insertion. Sortie unique :
   `piilot.evidence_purge`, posé par l'effacement RGPD et la purge probatoire.
@@ -1043,8 +1208,9 @@ blocage existe.
 - **PDF générés pour le PV et l'avenant** : il faudrait une bibliothèque.
   La page s'imprime depuis le navigateur, et la preuve repose sur le contenu
   conservé en octets et son empreinte.
-- **PV signé sur papier** : pas de chemin dédié. On dépose le scan (type
-  « autre ») et on passe outre avec un motif qui le cite.
+- **PV signé sur papier** : traité en 1.7.2 par l'exemplaire signé (§ 1.7),
+  qui remplace le contournement d'origine (scan déposé en « autre » et
+  dérogation motivée).
 - **Relance manuelle immédiate**, **écran transverse** « documents en
   attente », **événements** CRM, Discord ou connecteur Claude pour ces
   objets : plus tard, si le besoin se confirme.
@@ -1072,6 +1238,12 @@ Tranchées par Maxence le 27 novembre 2026.
 | 8 | Que deviennent le budget et l'échéance quand un avenant est accepté ? | L'admin les reporte en un clic (§ 1.4) |
 | 9 | Les valeurs par défaut conviennent-elles ? | Oui : relances à J+5 et J+10, recette tacite à J+15, garantie de 3 mois |
 | 10 | Un PV accepté valide-t-il les livrables qu'il recette ? (1.7.1) | Oui, à la clôture du PV ; une version en « retours » le reste, et l'écran le signale (§ 1.3) |
+| 11 | L'admin peut-il déposer l'exemplaire signé hors plateforme d'un document, d'un PV ou d'un avenant ? (1.7.2, 1er décembre 2026) | Oui, l'admin seulement (`documents.manage`), à côté de l'original ; le dépôt vaut décision, sans e-mail au client (§ 1.7) |
+| 12 | Quelle date pour la décision ? (1.7.2) | La date de signature saisie, pas celle du dépôt |
+| 13 | Une pièce déjà acceptée sur le portail, ou un PV réputé accepté, reçoit-elle un exemplaire ? (1.7.2) | Oui, en complément, sans changer la décision ; une pièce refusée ou retirée le refuse (409) |
+| 14 | Un fichier déposé par erreur se remplace-t-il ? (1.7.2) | Oui, avec un motif d'au moins 10 caractères ; l'ancien reste visible, marqué « remplacé » |
+| 15 | Émettre un PV ou un avenant avec son exemplaire exige-t-il un compte du portail ? (1.7.2) | Non : aucun e-mail ne part |
+| 16 | Un fichier remplacé parce qu'il était la pièce d'un autre client reste-t-il ? (1.7.2, 2 décembre 2026) | Non : « Effacer le fichier, garder la trace ». L'admin coche « ce fichier concerne un autre client » au remplacement ; le fichier quitte le disque, la ligne reste avec sa date, son empreinte et le motif, et l'effacement entre au journal (§ 1.7) |
 
 ### Préalables côté agence, hors code
 

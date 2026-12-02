@@ -366,13 +366,19 @@ FROM (
     FROM acceptance_reports r
     JOIN projects p ON p.id = r.project_id
     WHERE p.client_id = $1 AND r.outcome = 'tacite'
+    UNION ALL
+    -- 1.7.2 : un exemplaire signe hors plateforme, a la date de son depot.
+    SELECT s.created_at
+    FROM signed_copies s
+    JOIN projects p ON p.id = s.project_id
+    WHERE p.client_id = $1
 ) e
 ORDER BY e.at DESC
 LIMIT 1
 `
 
-// La derniere preuve d'un client, accuse ou PV repute accepte : la plus
-// recente fixe la fin de la conservation. Aucune ligne quand il n'y en a pas.
+// La derniere preuve d'un client, accuse, PV repute accepte ou exemplaire
+// signe : la plus recente fixe la fin de la conservation. Aucune ligne quand il n'y en a pas.
 func (q *Queries) LatestClientEvidence(ctx context.Context, clientID uuid.UUID) (time.Time, error) {
 	row := q.db.QueryRow(ctx, latestClientEvidence, clientID)
 	var at time.Time
@@ -691,6 +697,7 @@ SELECT
     v.first_read_at AS version_first_read_at,
     v.accepted_at   AS version_accepted_at,
     coalesce(acc.actor_name, '')::text AS accepted_by,
+    coalesce(to_char(sc.signed_on, 'YYYY-MM-DD'), '')::text AS signed_on,
     EXISTS (
         SELECT 1 FROM project_document_versions dv
         WHERE dv.document_id = d.id AND dv.published_at IS NULL
@@ -704,6 +711,13 @@ LEFT JOIN LATERAL (
     ORDER BY a.at
     LIMIT 1
 ) acc ON true
+LEFT JOIN LATERAL (
+    SELECT s.signed_on
+    FROM signed_copies s
+    WHERE s.document_version_id = v.id
+    ORDER BY s.created_at DESC
+    LIMIT 1
+) sc ON true
 WHERE d.project_id = $1 AND d.deleted_at IS NULL
 ORDER BY d.created_at DESC, d.id
 LIMIT $3 OFFSET $2
@@ -730,11 +744,14 @@ type ListProjectDocumentsRow struct {
 	VersionFirstReadAt *time.Time `json:"version_first_read_at"`
 	VersionAcceptedAt  *time.Time `json:"version_accepted_at"`
 	AcceptedBy         string     `json:"accepted_by"`
+	SignedOn           string     `json:"signed_on"`
 	HasDraft           bool       `json:"has_draft"`
 }
 
 // L'onglet Documents d'un projet : chaque document, sa version courante, qui
 // l'a acceptee, et s'il attend un brouillon. Les plus recents d'abord.
+// 1.7.2 : l'exemplaire signe hors plateforme de la version courante ; un
+// remplacement garde la date de signature.
 func (q *Queries) ListProjectDocuments(ctx context.Context, arg ListProjectDocumentsParams) ([]ListProjectDocumentsRow, error) {
 	rows, err := q.db.Query(ctx, listProjectDocuments, arg.ProjectID, arg.PageOffset, arg.PageSize)
 	if err != nil {
@@ -759,6 +776,7 @@ func (q *Queries) ListProjectDocuments(ctx context.Context, arg ListProjectDocum
 			&i.VersionFirstReadAt,
 			&i.VersionAcceptedAt,
 			&i.AcceptedBy,
+			&i.SignedOn,
 			&i.HasDraft,
 		); err != nil {
 			return nil, err

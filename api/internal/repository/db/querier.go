@@ -357,6 +357,10 @@ type Querier interface {
 	EraseDeleteClientOutbox(ctx context.Context, arg EraseDeleteClientOutboxParams) (int64, error)
 	// Taches, tickets, livrables, rapports, temps et fichiers suivent par cascade.
 	EraseDeleteClientProjects(ctx context.Context, clientID uuid.UUID) (int64, error)
+	// Avant les projets : les exemplaires n'ont pas de cascade. A lancer dans une
+	// transaction qui declare piilot.evidence_purge. Une seule instruction : la
+	// cle replaces_id, sans action, ne se verifie qu'a sa fin.
+	EraseDeleteClientSignedCopies(ctx context.Context, clientID uuid.UUID) (int64, error)
 	EraseDeleteFavorites(ctx context.Context, userID uuid.UUID) (int64, error)
 	// Lignes de rapport d'import dont le libelle contient l'adresse du compte (le
 	// libelle d'une saisie de temps sans projet est l'e-mail) et cles d'import qui
@@ -381,6 +385,11 @@ type Querier interface {
 	// Ligne d'historique conservee, sans libelle ni fichier.
 	EraseRedactExportsOfSubject(ctx context.Context, arg EraseRedactExportsOfSubjectParams) (int64, error)
 	EraseScrubReportRecipients(ctx context.Context, email string) (int64, error)
+	// Le fichier remplace etait la piece d'un autre client : la ligne garde ses
+	// dates, ses empreintes et le motif de son remplacement, et perd son nom de
+	// fichier et sa note. La garde ne l'admet qu'une fois, dans la transaction du
+	// remplacement ; le fichier quitte le disque apres sa validation.
+	EraseSignedCopyFile(ctx context.Context, id uuid.UUID) (string, error)
 	// Une page de l'export CSV, par cle : pas d'OFFSET, la page ne bouge pas si
 	// un client est cree pendant l'export. `source_key` est l'identifiant
 	// d'origine que l'import a retenu, s'il y en a un.
@@ -587,6 +596,10 @@ type Querier interface {
 	GetRgpdExport(ctx context.Context, id uuid.UUID) (RgpdExport, error)
 	GetRoleByCode(ctx context.Context, code string) (Role, error)
 	GetSidebarApp(ctx context.Context, id uuid.UUID) (GetSidebarAppRow, error)
+	// Un exemplaire et ce qu'il faut savoir de sa cible pour le servir ou le
+	// remplacer : le type du document (montants caches sans budgets.read), s'il
+	// a deja ete remplace, et si son fichier a ete efface.
+	GetSignedCopy(ctx context.Context, id uuid.UUID) (GetSignedCopyRow, error)
 	// Sauvegardes et domaines des sites : l'ecran du projet, le point d'appel des
 	// sauvegardes, la tache de fond et le rapport mensuel y lisent.
 	GetSiteBackupSource(ctx context.Context, projectID uuid.UUID) (SiteBackupSource, error)
@@ -683,6 +696,11 @@ type Querier interface {
 	// Decision du client.
 	// Rien quand la decision existe deja : la premiere fait foi.
 	InsertReportAcknowledgement(ctx context.Context, arg InsertReportAcknowledgementParams) (InsertReportAcknowledgementRow, error)
+	// Exemplaires signes hors plateforme (1.7.2) : deposes par l'admin a cote de
+	// l'original, en ajout seul. Conception : docs/documents-de-projet.md, § 1.7.
+	// Les controles de la cible (projet, empreinte, etat) sont refaits par le
+	// declencheur signed_copies_check.
+	InsertSignedCopy(ctx context.Context, arg InsertSignedCopyParams) (InsertSignedCopyRow, error)
 	InsertSiteBackupRun(ctx context.Context, arg InsertSiteBackupRunParams) error
 	// Bute sur l'index des lancements actifs si un autre est en cours.
 	InsertSiteUpdateRun(ctx context.Context, arg InsertSiteUpdateRunParams) (uuid.UUID, error)
@@ -707,8 +725,8 @@ type Querier interface {
 	// Le dernier PV refuse du projet qu'aucun autre ne remplace encore : le
 	// prochain brouillon le remplace.
 	LastUnreplacedRefusedReport(ctx context.Context, projectID uuid.UUID) (uuid.UUID, error)
-	// La derniere preuve d'un client, accuse ou PV repute accepte : la plus
-	// recente fixe la fin de la conservation. Aucune ligne quand il n'y en a pas.
+	// La derniere preuve d'un client, accuse, PV repute accepte ou exemplaire
+	// signe : la plus recente fixe la fin de la conservation. Aucune ligne quand il n'y en a pas.
 	LatestClientEvidence(ctx context.Context, clientID uuid.UUID) (time.Time, error)
 	LinkPullRequestToTask(ctx context.Context, arg LinkPullRequestToTaskParams) error
 	LinkPullRequestToTicket(ctx context.Context, arg LinkPullRequestToTicketParams) error
@@ -866,6 +884,11 @@ type Querier interface {
 	// changement d'heure ou non. Une relance ne suit pas la precedente de moins
 	// de 24 h, meme quand la tache a pris du retard.
 	ListDueAcceptanceReports(ctx context.Context, now time.Time) ([]uuid.UUID, error)
+	// Les fichiers d'un autre client effaces au remplacement : la purge
+	// quotidienne les retire encore du disque, sans effet s'ils sont partis. Un
+	// echec du disque, ou un arret entre la validation du remplacement et
+	// l'effacement, les y aurait laisses.
+	ListErasedSignedCopyKeys(ctx context.Context) ([]string, error)
 	ListEvidenceAcceptanceReminders(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceAcceptanceRemindersRow, error)
 	// Dossier de preuve.
 	ListEvidenceAcceptanceReports(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceAcceptanceReportsRow, error)
@@ -873,6 +896,9 @@ type Querier interface {
 	ListEvidenceAcknowledgements(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceAcknowledgementsRow, error)
 	// Les avenants emis d'un projet, pour le dossier de preuve.
 	ListEvidenceAmendments(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceAmendmentsRow, error)
+	// Dossier de preuve : tous les exemplaires d'un projet, remplaces compris
+	// (un fichier efface y reste comme ligne, sans fichier).
+	ListEvidenceSignedCopies(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceSignedCopiesRow, error)
 	// Toutes les derogations d'un projet, pour le dossier de preuve.
 	ListEvidenceStageOverrides(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceStageOverridesRow, error)
 	// Dossier de preuve.
@@ -1015,6 +1041,8 @@ type Querier interface {
 	ListProjectCoolifyApplications(ctx context.Context, projectID uuid.UUID) ([]ListProjectCoolifyApplicationsRow, error)
 	// L'onglet Documents d'un projet : chaque document, sa version courante, qui
 	// l'a acceptee, et s'il attend un brouillon. Les plus recents d'abord.
+	// 1.7.2 : l'exemplaire signe hors plateforme de la version courante ; un
+	// remplacement garde la date de signature.
 	ListProjectDocuments(ctx context.Context, arg ListProjectDocumentsParams) ([]ListProjectDocumentsRow, error)
 	ListProjectDomains(ctx context.Context, projectID uuid.UUID) ([]ProjectDomain, error)
 	// Pieces jointes d'un projet, la derniere deposee en premier.
@@ -1105,6 +1133,10 @@ type Querier interface {
 	//
 	// Bornee : un passage traite une poignee d'apps, le suivant prendra la suite.
 	ListSidebarAppsNeedingFavicon(ctx context.Context, arg ListSidebarAppsNeedingFaviconParams) ([]ListSidebarAppsNeedingFaviconRow, error)
+	// La chaine des exemplaires d'une cible : les versions d'un document, un PV
+	// ou un avenant (un seul des trois arguments est donne). Chaque ligne dit si
+	// elle a ete remplacee, quand et pourquoi.
+	ListSignedCopies(ctx context.Context, arg ListSignedCopiesParams) ([]ListSignedCopiesRow, error)
 	ListSiteBackupRuns(ctx context.Context, projectID uuid.UUID) ([]ListSiteBackupRunsRow, error)
 	// Les sauvegardes qui manquent ou dont la derniere a echoue : le silence compte
 	// comme une panne. Pas plus d'une alerte par jour pour un meme projet.
@@ -1435,6 +1467,10 @@ type Querier interface {
 	PortalGetFile(ctx context.Context, arg PortalGetFileParams) (Attachment, error)
 	// Un projet du client de l'appelant. Aucune ligne s'il appartient a un autre.
 	PortalGetProject(ctx context.Context, arg PortalGetProjectParams) (PortalGetProjectRow, error)
+	// Un exemplaire en vigueur (non remplace) d'un projet du client de
+	// l'appelant, sur une version publiee, un PV ou un avenant emis. Un fichier
+	// remplace a pu etre depose par erreur : le client ne le voit jamais.
+	PortalGetSignedCopy(ctx context.Context, arg PortalGetSignedCopyParams) (PortalGetSignedCopyRow, error)
 	PortalGetTicket(ctx context.Context, arg PortalGetTicketParams) (PortalGetTicketRow, error)
 	// Les sites de production surveilles d'un projet du client, module actif :
 	// la page « Sante du site ». Rien pour le projet d'un autre client, ni pour
@@ -1553,6 +1589,11 @@ type Querier interface {
 	// avance le filigrane d'autant : au-dela, rien ne manque.
 	PurgeBotEvents(ctx context.Context, before time.Time) (int64, error)
 	PurgeExpiredDiscordLinkCodes(ctx context.Context) (int64, error)
+	// Au-dela de la duree de conservation, l'exemplaire garde ce qu'il prouve
+	// (fichier, empreintes, dates, decision) et perd l'identite du salarie qui
+	// l'a depose, comme un accuse perd celle du client. A lancer dans une
+	// transaction qui declare piilot.evidence_purge.
+	PurgeSignedCopyUploaders(ctx context.Context, cutoff time.Time) (int64, error)
 	// Met un import en file. Seuls un import depose, ou une simulation terminee
 	// dont le fichier est encore la, peuvent partir : jamais un import en cours.
 	// Les compteurs repartent de zero, le rapport precedent est efface a part.
@@ -1669,8 +1710,10 @@ type Querier interface {
 	// Client : les documents de ses projets.
 	RgpdClientDocuments(ctx context.Context, arg RgpdClientDocumentsParams) ([]RgpdClientDocumentsRow, error)
 	// Client : TOUS les fichiers du client (pieces jointes des projets, des taches
-	// et des tickets, logo de chaque projet, versions des documents de projet). Source unique : l'archive
-	// d'export les ajoute, et l'effacement releve ses cles ici pour les supprimer.
+	// et des tickets, logo de chaque projet, versions des documents de projet,
+	// exemplaires signes en vigueur). Source unique : l'archive
+	// d'export les ajoute, et l'effacement releve ses cles ici pour les supprimer
+	// (plus celles des exemplaires remplaces : RgpdClientReplacedSignedCopyKeys).
 	RgpdClientFiles(ctx context.Context, arg RgpdClientFilesParams) ([]RgpdClientFilesRow, error)
 	// Client : les e-mails recus (metadonnees, sans le message brut).
 	RgpdClientInboundEmails(ctx context.Context, arg RgpdClientInboundEmailsParams) ([]RgpdClientInboundEmailsRow, error)
@@ -1687,8 +1730,19 @@ type Querier interface {
 	RgpdClientProjects(ctx context.Context, arg RgpdClientProjectsParams) ([]RgpdClientProjectsRow, error)
 	// Client : la fiche.
 	RgpdClientRecord(ctx context.Context, arg RgpdClientRecordParams) ([]RgpdClientRecordRow, error)
+	// Effacement : les fichiers des exemplaires remplaces, que l'export ne
+	// contient pas (RgpdClientFiles) mais que l'effacement retire aussi. Un
+	// fichier deja efface y reste : le retirer encore est sans effet, et
+	// rattrape un effacement du disque qui aurait echoue.
+	RgpdClientReplacedSignedCopyKeys(ctx context.Context, clientID uuid.UUID) ([]string, error)
 	// Client : les rapports mensuels de ses projets.
 	RgpdClientReports(ctx context.Context, arg RgpdClientReportsParams) ([]RgpdClientReportsRow, error)
+	// Client : les exemplaires signes deposes sur ses projets, empreintes
+	// comprises, sans l'identite du salarie qui les a deposes ni le motif d'un
+	// remplacement (il peut nommer un autre client). Un exemplaire remplace a pu
+	// etre le fichier d'un autre client : il se reduit a ce qui le situe, et dit
+	// si ce fichier a ete efface pour cette raison.
+	RgpdClientSignedCopies(ctx context.Context, arg RgpdClientSignedCopiesParams) ([]RgpdClientSignedCopiesRow, error)
 	// Client : les passages d'etape de ses projets faits malgre un manque.
 	RgpdClientStageOverrides(ctx context.Context, arg RgpdClientStageOverridesParams) ([]RgpdClientStageOverridesRow, error)
 	// Client : les messages de ces tickets. Les notes internes ne sortent que si with_internal est vrai (decision de l'appelant, un seul point : usecase.rgpdIncludeInternalNotes).

@@ -149,7 +149,10 @@ var auditRules = map[string]auditRule{
 	"POST /api/v1/admin/amendments/:id/apply":     {action: "amendment.applied", target: "amendment", param: "id"},
 	"DELETE /api/v1/admin/amendments/:id":         {action: "amendment.draft_deleted", target: "amendment", param: "id"},
 	"POST /api/v1/client/amendments/:id/decision": {action: "portal.amendment_decided", target: "amendment", param: "id", fields: []string{"decision"}},
-	"PUT /api/v1/admin/documents/settings":        {action: "settings.documents_updated", target: "document_settings", fields: []string{"reminder_days", "tacit_after_days", "warranty_months"}},
+	// 1.7.2. Le depot et le remplacement d'un exemplaire signe s'ecrivent au
+	// journal depuis le service, dans leur transaction et avec leur detail.
+	"GET /api/v1/client/signed-copies/:id/file": {action: "portal.signed_copy_downloaded", target: "signed_copy", param: "id"},
+	"PUT /api/v1/admin/documents/settings":      {action: "settings.documents_updated", target: "document_settings", fields: []string{"reminder_days", "tacit_after_days", "warranty_months"}},
 }
 
 // Middleware ecrit au journal ce que la table ci-dessus decrit, une fois la

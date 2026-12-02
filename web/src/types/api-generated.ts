@@ -4946,6 +4946,167 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/projects/{id}/documents/signed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant du projet */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deposer un document deja signe
+         * @description Depose l'original et l'exemplaire signe hors plateforme d'un coup : la premiere version est publiee deja acceptee, a la date de signature, sans e-mail au client ni demande d'accuse. Types a accepter seulement (devis, cahier des charges, contrat, DPA, cession). Notifie l'equipe (document_accepted) et ecrit document.signed_copy_added au journal. Exige documents.manage (et budgets.read pour un type commercial).
+         */
+        post: operations["createSignedProjectDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/document-versions/{id}/signed-copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de la version */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deposer l'exemplaire signe d'une version
+         * @description Un brouillon est publie en meme temps, sans e-mail, et accepte ; la version courante en attente devient acceptee, a la date de signature ; une version deja acceptee sur le portail recoit l'exemplaire en complement, sans changer sa decision. Aucun e-mail au client. Exige documents.manage (et budgets.read pour un type commercial).
+         */
+        post: operations["signProjectDocumentVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/acceptance-reports/{id}/signed-copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant du PV */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deposer l'exemplaire signe d'un PV
+         * @description Un brouillon est emis en meme temps, sans e-mail ni compte du portail exige ; un PV en attente recoit l'issue de l'exemplaire, a la date de signature ; les reserves deviennent des tickets visibles du client, et la cloture et la validation des livrables suivent comme pour une reponse sur le portail. Un PV accepte ou repute accepte recoit l'exemplaire en complement (sans issue). Un PV refuse le reste (409). Exige documents.manage.
+         */
+        post: operations["signAcceptanceReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/amendments/{id}/signed-copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de l'avenant */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deposer l'exemplaire signe d'un avenant
+         * @description L'exemplaire vaut acceptation. Un brouillon chiffre est emis en meme temps, sans e-mail ni compte du portail exige ; un avenant en attente est accepte, a la date de signature ; un avenant deja accepte recoit l'exemplaire en complement. Un avenant refuse ou retire le reste (409). Le report sur le projet reste un geste a part. Exige documents.manage et budgets.read.
+         */
+        post: operations["signAmendment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/signed-copies/{id}/replacement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de l'exemplaire a remplacer */
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Remplacer un exemplaire signe
+         * @description Pour un fichier depose par erreur. L'ancien reste en base, au dossier de preuve et a l'ecran de l'agence, marque remplace avec le motif ; le client ne voit plus que le nouveau. Seuls le fichier et la note changent : la date de signature, le canal et l'issue restent ceux du premier depot. Avec other_client, l'ancien fichier etait la piece d'un autre client : il est efface du disque apres la validation, avec son nom et sa note ; sa ligne reste (dates, empreinte, motif), marquee file_erased_at, et l'effacement entre au journal (signed_copy.file_erased). Exige documents.manage.
+         */
+        post: operations["replaceSignedCopy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/signed-copies/{id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de l'exemplaire */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Telecharger un exemplaire signe
+         * @description Exemplaire en vigueur avec les droits de l'original : l'exemplaire d'un devis, d'un contrat, d'une cession ou d'un avenant demande budgets.read. Un exemplaire remplacé, qui a pu être la pièce d'un autre client, demande en plus documents.manage. Un fichier efface parce qu'il etait la piece d'un autre client ne se sert plus (410). Exige documents.read.
+         */
+        get: operations["downloadSignedCopy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client/signed-copies/{id}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de l'exemplaire */
+                id: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Telecharger l'exemplaire signe d'une piece
+         * @description L'exemplaire en vigueur seulement, d'une piece publiee ou emise d'un projet du client. Inscrit au journal d'audit. Exige documents.read.
+         */
+        get: operations["downloadPortalSignedCopy"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -8800,6 +8961,11 @@ export interface components {
             accepted_at: string | null;
             /** @description Nom fige de la premiere personne qui a accepte ; vide sinon. */
             accepted_by: string;
+            /**
+             * Format: date
+             * @description Date de signature de l'exemplaire signe hors plateforme, s'il y en a un.
+             */
+            signed_on: string | null;
         };
         /** @description Ligne de l'onglet Documents d'un projet. */
         ProjectDocumentItem: {
@@ -8876,6 +9042,8 @@ export interface components {
             accepted_at: string | null;
             current: boolean;
             acknowledgements: components["schemas"]["DocumentAcknowledgement"][];
+            /** @description Exemplaires signes hors plateforme, remplaces compris, du plus ancien au plus recent. */
+            signed_copies: components["schemas"]["SignedCopy"][];
         };
         /** @description Panneau d'un document de projet. */
         ProjectDocumentDetail: {
@@ -8936,6 +9104,8 @@ export interface components {
             /** Format: date-time */
             accepted_at: string | null;
             acknowledgements: components["schemas"]["PortalAcknowledgement"][];
+            /** @description L'exemplaire signe hors plateforme en vigueur, s'il y en a un. */
+            signed_copy: components["schemas"]["PortalSignedCopy"] | null;
         };
         /** @description Phrases que le client valide, construites par le serveur : celle qu'il lit est celle qui s'ecrit dans son accuse. */
         PortalDocumentStatements: {
@@ -9160,6 +9330,8 @@ export interface components {
             replaces_id: string | null;
             /** Format: date-time */
             created_at: string;
+            /** @description Exemplaires signes hors plateforme, remplaces compris, du plus ancien au plus recent. */
+            signed_copies: components["schemas"]["SignedCopy"][];
         };
         /** @description Modification d'un brouillon. Un champ absent garde sa valeur. */
         UpdateAcceptanceReport: {
@@ -9219,6 +9391,8 @@ export interface components {
             /** Format: date-time */
             closed_at: string | null;
             reservations: components["schemas"]["AcceptanceReservation"][];
+            /** @description L'exemplaire signe hors plateforme en vigueur, s'il y en a un. */
+            signed_copy: components["schemas"]["PortalSignedCopy"] | null;
         };
         /** @description Un PV emis, dans la fiche projet du portail. */
         PortalAcceptanceSummary: {
@@ -9389,6 +9563,8 @@ export interface components {
             replaces_id: string | null;
             /** Format: date-time */
             created_at: string;
+            /** @description Exemplaires signes hors plateforme, remplaces compris, du plus ancien au plus recent. */
+            signed_copies: components["schemas"]["SignedCopy"][];
         };
         /** @description Modification d'un brouillon ; un champ absent garde sa valeur. Montant et heures demandent budgets.read. */
         UpdateAmendment: {
@@ -9442,6 +9618,8 @@ export interface components {
             decision: components["schemas"]["PortalAmendmentDecision"] | null;
             /** Format: date-time */
             withdrawn_at: string | null;
+            /** @description L'exemplaire signe hors plateforme en vigueur, s'il y en a un. */
+            signed_copy: components["schemas"]["PortalSignedCopy"] | null;
         };
         /** @description Phrases des deux reponses, composees par le serveur. */
         PortalAmendmentStatements: {
@@ -9467,6 +9645,82 @@ export interface components {
             sha256: string;
             /** @description La phrase affichee pour cette reponse. Une phrase qui n'est plus celle du serveur rend 409 VERSION_CHANGED. */
             statement: string;
+        };
+        /**
+         * @description Canal par lequel l'exemplaire signe est arrive.
+         * @enum {string}
+         */
+        SignedCopyChannel: "email" | "courrier" | "signature_electronique" | "autre";
+        /** @description Exemplaire signe hors plateforme, depose par l'admin a cote de l'original. Ce n'est pas un accuse du client : il n'en porte ni la phrase ni l'adresse IP. */
+        SignedCopy: {
+            /** Format: uuid */
+            id: string;
+            /** @description Vide sans budgets.read pour l'exemplaire d'une pièce chiffrée (devis, contrat, cession, avenant). */
+            filename: string;
+            /** Format: int64 */
+            size_bytes: number;
+            /** @description Empreinte du fichier signe, en hexadecimal. */
+            sha256: string;
+            /** Format: date */
+            signed_on: string;
+            channel: components["schemas"]["SignedCopyChannel"];
+            /** @description Vide sans budgets.read pour l'exemplaire d'une pièce chiffrée. */
+            note: string;
+            /** @description Issue que ce depot a portee : accepte (version, avenant), sans_reserves, avec_reserves ou refus (PV) ; nulle pour un complement ou un remplacement. */
+            decision: string | null;
+            /** @description Depose alors que la decision etait deja prise (portail, recette tacite) : il la complete sans la changer. */
+            complement: boolean;
+            /** Format: date-time */
+            uploaded_at: string;
+            /** @description L'admin qui l'a depose, nom fige. */
+            uploader_name: string;
+            /**
+             * Format: uuid
+             * @description Exemplaire que celui-ci remplace.
+             */
+            replaces_id: string | null;
+            /** @description Motif du remplacement ; vide sinon. */
+            replace_reason: string;
+            /**
+             * Format: date-time
+             * @description Remplace depuis ; nul pour l'exemplaire en vigueur.
+             */
+            replaced_at: string | null;
+            /** @description Motif de son remplacement ; vide sinon. */
+            replaced_reason: string;
+            /** @description Motif d'un refus de PV, saisi d'apres l'exemplaire ; vide sinon. */
+            reason: string;
+            /**
+             * Format: date-time
+             * @description Fichier efface au remplacement : c'etait la piece d'un autre client. La ligne garde ses dates, son empreinte et le motif, sans nom de fichier ni note. Nul : le fichier est la.
+             */
+            file_erased_at: string | null;
+        };
+        /** @description L'exemplaire signe en vigueur, tel que le client le voit. */
+        PortalSignedCopy: {
+            /** Format: uuid */
+            id: string;
+            filename: string;
+            /** Format: int64 */
+            size_bytes: number;
+            sha256: string;
+            /** Format: date */
+            signed_on: string;
+            channel: components["schemas"]["SignedCopyChannel"];
+        };
+        /** @description La piece a laquelle appartient un exemplaire : l'ecran sait quoi relire. */
+        SignedCopyTarget: {
+            /**
+             * Format: uuid
+             * @description L'exemplaire remplace.
+             */
+            id: string;
+            /** Format: uuid */
+            document_id: string | null;
+            /** Format: uuid */
+            acceptance_report_id: string | null;
+            /** Format: uuid */
+            amendment_id: string | null;
         };
     };
     responses: {
@@ -18472,6 +18726,345 @@ export interface operations {
                 };
             };
             422: components["responses"]["ValidationFailed"];
+        };
+    };
+    createSignedProjectDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant du projet */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    kind: components["schemas"]["DocumentKind"];
+                    title: string;
+                    /**
+                     * Format: binary
+                     * @description L'original non signe, en PDF.
+                     */
+                    file: string;
+                    /**
+                     * Format: binary
+                     * @description PDF de l'exemplaire signe. Seul application/pdf est accepte, lu dans le contenu ; empreinte SHA-256 calculee a l'ecriture. Taille plafonnee par MAX_UPLOAD_MIB.
+                     */
+                    signed_file: string;
+                    /**
+                     * Format: date
+                     * @description Date de signature, AAAA-MM-JJ. Ni future, ni anterieure a la publication ou a l'emission d'une piece deja publiee. Elle date la decision.
+                     */
+                    signed_on: string;
+                    channel: components["schemas"]["SignedCopyChannel"];
+                    /** @description Note facultative, 2 000 caracteres au plus. */
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Document publie et accepte */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDocumentDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    signProjectDocumentVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de la version */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description PDF de l'exemplaire signe. Seul application/pdf est accepte, lu dans le contenu ; empreinte SHA-256 calculee a l'ecriture. Taille plafonnee par MAX_UPLOAD_MIB.
+                     */
+                    file: string;
+                    /**
+                     * Format: date
+                     * @description Date de signature, AAAA-MM-JJ. Ni future, ni anterieure a la publication ou a l'emission d'une piece deja publiee. Elle date la decision.
+                     */
+                    signed_on: string;
+                    channel: components["schemas"]["SignedCopyChannel"];
+                    /** @description Note facultative, 2 000 caracteres au plus. */
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Exemplaire depose */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDocumentDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description SIGNED_COPY_EXISTS (remplacer plutot), VERSION_OUTDATED (une version plus recente est publiee) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    signAcceptanceReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant du PV */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description PDF de l'exemplaire signe. Seul application/pdf est accepte, lu dans le contenu ; empreinte SHA-256 calculee a l'ecriture. Taille plafonnee par MAX_UPLOAD_MIB.
+                     */
+                    file: string;
+                    /**
+                     * Format: date
+                     * @description Date de signature, AAAA-MM-JJ. Ni future, ni anterieure a la publication ou a l'emission d'une piece deja publiee. Elle date la decision.
+                     */
+                    signed_on: string;
+                    channel: components["schemas"]["SignedCopyChannel"];
+                    /** @description Note facultative, 2 000 caracteres au plus. */
+                    note?: string;
+                    /**
+                     * @description Issue que porte l'exemplaire. Exigee pour un brouillon ou un PV en attente ; absente pour un complement.
+                     * @enum {string}
+                     */
+                    outcome?: "sans_reserves" | "avec_reserves" | "refus";
+                    /** @description Reserves, en JSON : [{"deliverable_id": uuid|null, "description": "..."}]. Avec reserves : au moins une ; refus : facultatives. Au plus 20. */
+                    reservations?: string;
+                    /** @description Motif, exige pour un refus. */
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Exemplaire depose */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptanceReportDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description SIGNED_COPY_EXISTS, DECISION_REFUSED (PV refuse), REPORT_DECIDED (une issue saisie sur un PV qui a deja la sienne), REPORT_PENDING, DELIVERABLE_CHANGED */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    signAmendment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de l'avenant */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description PDF de l'exemplaire signe. Seul application/pdf est accepte, lu dans le contenu ; empreinte SHA-256 calculee a l'ecriture. Taille plafonnee par MAX_UPLOAD_MIB.
+                     */
+                    file: string;
+                    /**
+                     * Format: date
+                     * @description Date de signature, AAAA-MM-JJ. Ni future, ni anterieure a la publication ou a l'emission d'une piece deja publiee. Elle date la decision.
+                     */
+                    signed_on: string;
+                    channel: components["schemas"]["SignedCopyChannel"];
+                    /** @description Note facultative, 2 000 caracteres au plus. */
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Exemplaire depose */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AmendmentDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description SIGNED_COPY_EXISTS, DECISION_REFUSED (avenant refuse ou retire) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    replaceSignedCopy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de l'exemplaire a remplacer */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description PDF de l'exemplaire signe. Seul application/pdf est accepte, lu dans le contenu ; empreinte SHA-256 calculee a l'ecriture. Taille plafonnee par MAX_UPLOAD_MIB.
+                     */
+                    file: string;
+                    /** @description Motif, 10 a 500 caracteres. */
+                    reason: string;
+                    /** @description Note facultative du nouvel exemplaire. */
+                    note?: string;
+                    /**
+                     * @description true : l'ancien fichier concerne un autre client et sera efface. Absent ou false : il reste. Toute autre valeur est refusee (422).
+                     * @default false
+                     */
+                    other_client?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Exemplaire remplace */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedCopyTarget"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description SIGNED_COPY_REPLACED : seul l'exemplaire en vigueur se remplace */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+            422: components["responses"]["ValidationFailed"];
+        };
+    };
+    downloadSignedCopy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de l'exemplaire */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Le PDF, toujours en piece jointe, sous Content-Security-Policy: sandbox et X-Content-Type-Options: nosniff. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description SIGNED_COPY_ERASED : le fichier etait la piece d'un autre client et a ete efface au remplacement */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    downloadPortalSignedCopy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Identifiant de l'exemplaire */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Le PDF, toujours en piece jointe, sous Content-Security-Policy: sandbox et X-Content-Type-Options: nosniff. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
 }

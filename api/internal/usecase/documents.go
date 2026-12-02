@@ -122,6 +122,8 @@ type DocumentVersionSummary struct {
 	AcceptedAt  *time.Time `json:"accepted_at"`
 	// Nom fige de la premiere personne qui a accepte ; vide sinon.
 	AcceptedBy string `json:"accepted_by"`
+	// Date de signature de l'exemplaire signe hors plateforme, s'il y en a un.
+	SignedOn *string `json:"signed_on"`
 }
 
 // ProjectDocumentItem est une ligne de l'onglet Documents d'un projet.
@@ -190,6 +192,9 @@ type DocumentVersionEntry struct {
 	Current     bool       `json:"current"`
 
 	Acknowledgements []DocumentAcknowledgement `json:"acknowledgements"`
+	// Exemplaires signes hors plateforme, remplaces compris, du plus ancien
+	// au plus recent.
+	SignedCopies []SignedCopy `json:"signed_copies"`
 }
 
 // ProjectDocumentDetail est le panneau d'un document.
@@ -301,6 +306,10 @@ func (s *DocumentService) ProjectDocuments(ctx context.Context, projectID uuid.U
 				ID: *row.VersionID, Numero: *row.VersionNumero, Sha256: hex.EncodeToString(row.VersionSha256),
 				PublishedAt: *row.VersionPublishedAt, FirstReadAt: row.VersionFirstReadAt, AcceptedAt: row.VersionAcceptedAt,
 				AcceptedBy: row.AcceptedBy,
+			}
+			if row.SignedOn != "" {
+				signedOn := row.SignedOn
+				current.SignedOn = &signedOn
 			}
 			if row.VersionFilename != nil {
 				current.Filename = *row.VersionFilename
@@ -709,6 +718,10 @@ func (s *DocumentService) Get(ctx context.Context, documentID uuid.UUID, access 
 	if err != nil {
 		return ProjectDocumentDetail{}, fmt.Errorf("lecture des accuses : %w", err)
 	}
+	copies, err := listSignedCopies(ctx, s.q, db.ListSignedCopiesParams{DocumentID: &documentID})
+	if err != nil {
+		return ProjectDocumentDetail{}, err
+	}
 
 	byVersion := map[uuid.UUID][]DocumentAcknowledgement{}
 	for _, a := range acks {
@@ -752,6 +765,10 @@ func (s *DocumentService) Get(ctx context.Context, documentID uuid.UUID, access 
 		if entry.Acknowledgements == nil {
 			entry.Acknowledgements = []DocumentAcknowledgement{}
 		}
+		versionID := v.ID
+		entry.SignedCopies = signedCopiesFor(copies, access.restricted(doc.Kind), func(r db.ListSignedCopiesRow) bool {
+			return r.DocumentVersionID != nil && *r.DocumentVersionID == versionID
+		})
 		out.Versions = append(out.Versions, entry)
 	}
 
@@ -794,6 +811,8 @@ type PortalDocumentVersion struct {
 	AcceptedAt  *time.Time `json:"accepted_at"`
 	// Qui, chez le client, a accuse cette version.
 	Acknowledgements []PortalAcknowledgement `json:"acknowledgements"`
+	// L'exemplaire signe hors plateforme en vigueur, s'il y en a un.
+	SignedCopy *PortalSignedCopy `json:"signed_copy"`
 }
 
 // PortalAcknowledgement est un accuse, tel que le client le lit.
@@ -848,6 +867,10 @@ func (s *DocumentService) PortalDocument(ctx context.Context, userID, documentID
 	if err != nil {
 		return PortalDocumentDetail{}, fmt.Errorf("lecture des accuses : %w", err)
 	}
+	copies, err := listSignedCopies(ctx, s.q, db.ListSignedCopiesParams{DocumentID: &documentID})
+	if err != nil {
+		return PortalDocumentDetail{}, err
+	}
 
 	byVersion := map[uuid.UUID][]PortalAcknowledgement{}
 	for _, a := range acks {
@@ -880,6 +903,10 @@ func (s *DocumentService) PortalDocument(ctx context.Context, userID, documentID
 		if pv.Acknowledgements == nil {
 			pv.Acknowledgements = []PortalAcknowledgement{}
 		}
+		versionID := v.ID
+		pv.SignedCopy = portalSignedCopyFor(copies, func(r db.ListSignedCopiesRow) bool {
+			return r.DocumentVersionID != nil && *r.DocumentVersionID == versionID
+		})
 		if doc.CurrentVersionID != nil && *doc.CurrentVersionID == v.ID {
 			out.Current = pv
 			found = true
@@ -1224,9 +1251,39 @@ func cleanDocumentTitle(raw string) (string, error) {
 // --- Conservation -------------------------------------------------------------
 
 // PurgeEvidence retire l'identite des accuses plus vieux que la duree de
-// conservation, et les adresses des relances de PV. Ce qui prouve reste :
-// empreinte, date, decision, phrase, nombre de destinataires.
+// conservation, les adresses des relances de PV, et l'identite du salarie qui
+// a depose un exemplaire signe. Ce qui prouve reste : empreinte, date,
+// decision, phrase, nombre de destinataires, fichier signe.
+//
+// Elle repasse aussi sur les fichiers d'un autre client effaces au
+// remplacement d'un exemplaire signe : un echec du disque, ou un arret entre
+// la validation et l'effacement, les y aurait laisses.
 func (s *DocumentService) PurgeEvidence(ctx context.Context) (int64, error) {
+	n, err := s.purgeIdentities(ctx)
+	if sweep := s.sweepErasedSignedCopies(ctx); sweep != nil {
+		err = errors.Join(err, sweep)
+	}
+	return n, err
+}
+
+// sweepErasedSignedCopies retire du disque les fichiers effaces des
+// exemplaires signes. Sans effet pour un fichier deja parti : Remove ignore
+// l'absence.
+func (s *DocumentService) sweepErasedSignedCopies(ctx context.Context) error {
+	keys, err := s.q.ListErasedSignedCopyKeys(ctx)
+	if err != nil {
+		return fmt.Errorf("fichiers effaces des exemplaires signes : %w", err)
+	}
+	var errs []error
+	for _, k := range keys {
+		if err := s.files.Remove(k); err != nil {
+			errs = append(errs, fmt.Errorf("fichier efface %s : %w", k, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (s *DocumentService) purgeIdentities(ctx context.Context) (int64, error) {
 	if s.retention <= 0 {
 		return 0, nil
 	}
@@ -1250,10 +1307,17 @@ func (s *DocumentService) PurgeEvidence(ctx context.Context) (int64, error) {
 	if err != nil {
 		return 0, fmt.Errorf("anonymisation des relances : %w", err)
 	}
+	uploaders, err := q.PurgeSignedCopyUploaders(ctx, cutoff)
+	if err != nil {
+		return 0, fmt.Errorf("anonymisation des exemplaires signes : %w", err)
+	}
+	reminders += uploaders
 
 	// Des compteurs seulement : le journal est en ajout seul.
 	if n+reminders > 0 {
-		details, err := json.Marshal(map[string]any{"acknowledgements": n, "reminders": reminders, "cutoff": cutoff})
+		details, err := json.Marshal(map[string]any{
+			"acknowledgements": n, "reminders": reminders - uploaders, "signed_copies": uploaders, "cutoff": cutoff,
+		})
 		if err != nil {
 			return 0, fmt.Errorf("details de l'audit : %w", err)
 		}

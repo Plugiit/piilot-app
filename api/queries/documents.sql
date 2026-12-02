@@ -108,6 +108,7 @@ SELECT
     v.first_read_at AS version_first_read_at,
     v.accepted_at   AS version_accepted_at,
     coalesce(acc.actor_name, '')::text AS accepted_by,
+    coalesce(to_char(sc.signed_on, 'YYYY-MM-DD'), '')::text AS signed_on,
     EXISTS (
         SELECT 1 FROM project_document_versions dv
         WHERE dv.document_id = d.id AND dv.published_at IS NULL
@@ -121,6 +122,15 @@ LEFT JOIN LATERAL (
     ORDER BY a.at
     LIMIT 1
 ) acc ON true
+-- 1.7.2 : l'exemplaire signe hors plateforme de la version courante ; un
+-- remplacement garde la date de signature.
+LEFT JOIN LATERAL (
+    SELECT s.signed_on
+    FROM signed_copies s
+    WHERE s.document_version_id = v.id
+    ORDER BY s.created_at DESC
+    LIMIT 1
+) sc ON true
 WHERE d.project_id = sqlc.arg('project_id') AND d.deleted_at IS NULL
 ORDER BY d.created_at DESC, d.id
 LIMIT sqlc.arg('page_size') OFFSET sqlc.arg('page_offset');
@@ -320,8 +330,8 @@ SET actor_email = '', actor_name = '', ip = '', user_agent = '', user_id = NULL
 WHERE at < sqlc.arg('cutoff') AND (actor_email <> '' OR user_id IS NOT NULL);
 
 -- name: LatestClientEvidence :one
--- La derniere preuve d'un client, accuse ou PV repute accepte : la plus
--- recente fixe la fin de la conservation. Aucune ligne quand il n'y en a pas.
+-- La derniere preuve d'un client, accuse, PV repute accepte ou exemplaire
+-- signe : la plus recente fixe la fin de la conservation. Aucune ligne quand il n'y en a pas.
 SELECT e.at::timestamptz AS at
 FROM (
     SELECT a.at
@@ -333,6 +343,12 @@ FROM (
     FROM acceptance_reports r
     JOIN projects p ON p.id = r.project_id
     WHERE p.client_id = sqlc.arg('client_id') AND r.outcome = 'tacite'
+    UNION ALL
+    -- 1.7.2 : un exemplaire signe hors plateforme, a la date de son depot.
+    SELECT s.created_at
+    FROM signed_copies s
+    JOIN projects p ON p.id = s.project_id
+    WHERE p.client_id = sqlc.arg('client_id')
 ) e
 ORDER BY e.at DESC
 LIMIT 1;

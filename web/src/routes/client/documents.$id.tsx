@@ -10,6 +10,7 @@ import { portalDocumentFileUrl, portalDocumentQuery, useAcknowledgeDocument } fr
 import { DOCUMENT_KIND, DOCUMENT_STATUS, shortHash } from '@/features/documents/format'
 import { fileSize } from '@/features/portal/format'
 import { StatusPill } from '@/features/projects/ui'
+import { PortalSignedCopyCard } from '@/features/signed-copies/portal-signed-copy'
 import { HttpError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import type { PortalDocumentDetail, PortalDocumentVersion } from '@/types/api'
@@ -21,6 +22,9 @@ import type { PortalDocumentDetail, PortalDocumentVersion } from '@/types/api'
  * La phrase validee vient du serveur et s'affiche telle quelle : c'est elle
  * qui s'ecrit dans l'accuse, avec l'empreinte du fichier. L'empreinte part
  * avec le clic : si le document a change entre-temps, le serveur refuse.
+ *
+ * Signe hors de Piilot et renvoye a l'agence, le document montre l'exemplaire
+ * signe a cote de l'original : il n'attend plus de geste.
  */
 export const Route = createFileRoute('/client/documents/$id')({
   loader: ({ context, params }) => context.queryClient.ensureQueryData(portalDocumentQuery(params.id)),
@@ -70,6 +74,7 @@ function ClientDocumentPage() {
       </header>
 
       <VersionFile version={doc.current} label={`Version ${doc.current.numero}`} />
+      {doc.current.signed_copy !== null && <PortalSignedCopyCard copy={doc.current.signed_copy} />}
 
       <Gesture doc={doc} />
 
@@ -96,8 +101,9 @@ function ClientDocumentPage() {
           </h2>
           <ul className="flex flex-col gap-2">
             {doc.previous.map((version) => (
-              <li key={version.id}>
+              <li key={version.id} className="flex flex-col gap-2">
                 <VersionFile version={version} label={`Version ${version.numero}`} muted />
+                {version.signed_copy !== null && <PortalSignedCopyCard copy={version.signed_copy} />}
               </li>
             ))}
           </ul>
@@ -154,6 +160,11 @@ function Gesture({ doc }: { doc: PortalDocumentDetail }) {
     )
   }
 
+  // Signe hors de Piilot : l'exemplaire vaut l'acceptation, rien n'est
+  // attendu ici.
+  if (accept && doc.current.signed_copy !== null) {
+    return <Done text="L’agence a reçu cette version signée : elle est acceptée. L’exemplaire signé est à côté de l’original." />
+  }
   if (accept && doc.accepted_by_me) {
     return <Done text="Vous avez accepté cette version. Votre acceptation est enregistrée avec l’empreinte du fichier." />
   }

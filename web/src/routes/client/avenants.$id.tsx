@@ -10,6 +10,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { portalAmendmentQuery, useDecideAmendment } from '@/features/amendments/api'
 import { formatAmount, formatHours, PORTAL_AMENDMENT_STATUS } from '@/features/amendments/format'
 import { StatusPill } from '@/features/projects/ui'
+import { PortalSignedCopyCard } from '@/features/signed-copies/portal-signed-copy'
 import { HttpError } from '@/lib/api'
 import type { PortalAmendment } from '@/types/api'
 
@@ -102,11 +103,21 @@ function ClientAmendmentPage() {
       </section>
 
       {amendment.statements !== null ? <DecisionForm amendment={amendment} /> : <Outcome amendment={amendment} />}
+
+      {amendment.signed_copy !== null && <PortalSignedCopyCard copy={amendment.signed_copy} />}
     </div>
   )
 }
 
 function Outcome({ amendment }: { amendment: PortalAmendment }) {
+  if (amendment.decision === null && amendment.signed_copy !== null && amendment.status === 'accepte') {
+    return (
+      <p role="status" className="flex items-start gap-2 rounded-[14px] border p-4 text-[14px] font-medium">
+        <HugeiconsIcon icon={CheckmarkCircle02Icon} size={20} strokeWidth={1.8} className="text-brand shrink-0" />
+        Accepté, d’après l’exemplaire signé que vous avez renvoyé.
+      </p>
+    )
+  }
   if (amendment.decision === null) {
     return (
       <p role="status" className="text-muted-foreground rounded-[14px] border p-4 text-[14px]">
