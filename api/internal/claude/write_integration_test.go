@@ -26,6 +26,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/plugiit/piilot-app/api/internal/claude"
+	"github.com/plugiit/piilot-app/api/internal/config"
 	"github.com/plugiit/piilot-app/api/internal/handler"
 	"github.com/plugiit/piilot-app/api/internal/middleware"
 	"github.com/plugiit/piilot-app/api/internal/repository"
@@ -95,6 +96,8 @@ func newEnv(t *testing.T) *env {
 		SidebarApps: handler.NewSidebarApps(usecase.NewSidebarAppService(pool, files)),
 		Tickets:     handler.NewTickets(usecase.NewTicketService(pool, nil)),
 		Amendments:  handler.NewAmendments(usecase.NewAmendmentService(pool, nil)),
+		GitSync:     handler.NewGitSync(usecase.NewGitSyncService(pool, []byte("secret-de-test-suffisamment-long-32"), log)),
+		Coolify:     handler.NewCoolify(usecase.NewCoolifyService(pool, config.CoolifyEnv{}, []byte("secret-de-test-suffisamment-long-32"), log)),
 		Claude:      server,
 	})
 	server.SetRouter(app.Handler())
@@ -426,5 +429,53 @@ func TestLesEnvoisEtSuppressionsSontConfirmesEtJournalises(t *testing.T) {
 	var issued *time.Time
 	if err := e.pool.QueryRow(ctx, `SELECT issued_at FROM project_amendments WHERE id = $1`, amendment["id"]).Scan(&issued); err != nil || issued != nil {
 		t.Fatalf("avenant emis malgre le refus : %v %v", issued, err)
+	}
+}
+
+// Modules et RGPD : la portee des reglages est exigee, le role decide, et un
+// geste permis s'inscrit au journal sous l'action de sa route, avec l'outil.
+func TestLesModulesEtLeRGPDSuiventPorteeEtRole(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	memberID := e.user(t, "team")
+
+	writer := e.connect(t, memberID, usecase.ScopeRead, usecase.ScopeWrite)
+	project, failure := call(t, writer, "create_project", map[string]any{"name": "Modules via Claude", "client_name": "Client Claude " + uuid.NewString()[:8]})
+	if failure != "" {
+		t.Fatalf("projet : %s", failure)
+	}
+	projectID := project["id"].(string)
+	t.Cleanup(func() {
+		var clientID uuid.UUID
+		_ = e.pool.QueryRow(context.Background(), `SELECT client_id FROM projects WHERE id = $1`, projectID).Scan(&clientID)
+		_, _ = e.pool.Exec(context.Background(), `DELETE FROM projects WHERE id = $1`, projectID)
+		_, _ = e.pool.Exec(context.Background(), `DELETE FROM clients WHERE id = $1`, clientID)
+	})
+	link := map[string]any{"project_id": projectID, "applications": []any{}, "confirm": true}
+	if _, failure := call(t, writer, "set_project_coolify", link); failure == "" {
+		t.Fatal("l'ecriture ne doit pas ouvrir les modules")
+	}
+
+	settings := e.connect(t, memberID, usecase.ScopeRead, usecase.ScopeSettings)
+	if _, failure := call(t, settings, "set_project_coolify", link); failure != "" {
+		t.Fatalf("rattachement Coolify : %s", failure)
+	}
+	var linked int
+	_ = e.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE actor_id = $1 AND action = 'project.coolify_applications_updated' AND target_id = $2 AND details->>'claude_tool' = 'set_project_coolify'`, memberID, projectID).Scan(&linked)
+	if linked != 1 {
+		t.Fatalf("journal : %d rattachement", linked)
+	}
+
+	// reports.write et rgpd.manage ne sont qu'aux admins : la route refuse,
+	// la portee n'y change rien.
+	if _, failure := call(t, settings, "sync_project_git", map[string]any{"project_id": projectID}); !strings.Contains(failure, "FORBIDDEN") {
+		t.Fatalf("refus de permission attendu, lu %q", failure)
+	}
+	if _, failure := call(t, settings, "request_rgpd_export", map[string]any{"subject_type": "user", "subject_id": memberID.String()}); !strings.Contains(failure, "FORBIDDEN") {
+		t.Fatalf("refus de permission attendu, lu %q", failure)
+	}
+	// Le compte connecte ne se touche pas, meme a son propre effacement.
+	if _, failure := call(t, settings, "request_rgpd_erasure", map[string]any{"subject_type": "user", "subject_id": memberID.String(), "confirm": true}); !strings.Contains(failure, "connecté") {
+		t.Fatalf("refus du connecteur attendu, lu %q", failure)
 	}
 }

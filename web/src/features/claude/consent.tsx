@@ -85,7 +85,7 @@ export function ConsentForm({
             checked={settings}
             onChange={setSettings}
             label={SCOPE_TEXT['piilot:settings'].label}
-            detail={`${SCOPE_TEXT['piilot:settings'].detail} Claude vous demande votre accord avant chaque geste sensible. Un secret que vous lui dictez part chez Anthropic.`}
+            detail={`${SCOPE_TEXT['piilot:settings'].detail} Un secret que vous dictez à Claude part chez Anthropic.`}
           />
         )}
       </fieldset>

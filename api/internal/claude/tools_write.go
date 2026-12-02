@@ -13,12 +13,12 @@ import (
 	"net/http"
 	"net/textproto"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
-	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -52,6 +52,36 @@ type pathID struct {
 	name string
 	// of : ce qu'il designe, pour la description (« du projet »).
 	of string
+	// code : un code (celui d'un role) plutot qu'un UUID.
+	code bool
+}
+
+// codePattern : la forme d'un code de role.
+var codePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+
+// parse lit l'identifiant fourni par Claude et le rend sous la forme qui
+// entrera dans le chemin.
+func (p pathID) parse(raw string) (string, error) {
+	if p.code {
+		raw = strings.TrimSpace(raw)
+		if !codePattern.MatchString(raw) {
+			return "", fmt.Errorf("%s : code invalide", p.name)
+		}
+		return raw, nil
+	}
+	id, err := parseID(p.name, raw)
+	if err != nil {
+		return "", err
+	}
+	return id.String(), nil
+}
+
+// schema : la propriete d'entree de l'identifiant.
+func (p pathID) schema() map[string]any {
+	if p.code {
+		return map[string]any{"type": "string", "pattern": codePattern.String(), "description": "Code " + p.of + "."}
+	}
+	return map[string]any{"type": "string", "format": "uuid", "description": "Identifiant (UUID) " + p.of + "."}
 }
 
 // writeTool : un outil d'ecriture.
@@ -85,10 +115,10 @@ type writeTool struct {
 	// lui-meme (prepare).
 	optional []string
 	// check : refuse un appel avant la route.
-	check func(sess *session, ids []uuid.UUID, body map[string]any) error
+	check func(sess *session, ids []string, body map[string]any) error
 	// prepare : complete le corps avant l'appel, par d'autres routes
 	// ouvertes aux outils (lire la fiche qu'une mise a jour remplace).
-	prepare func(ctx context.Context, s *Server, sess *session, ids []uuid.UUID, body map[string]any) error
+	prepare func(ctx context.Context, s *Server, sess *session, ids []string, body map[string]any) error
 	// reads : routes de lecture que prepare rappelle.
 	reads []route
 	// confirm : exige confirm=true meme hors envoi au client (qui reçoit
@@ -101,6 +131,7 @@ func registerWriteTools(s *Server) {
 	registerProjectTools(s)
 	registerSettingsTools(s)
 	registerClientTools(s)
+	registerAdminTools(s)
 }
 
 // confirmed : les outils dont l'appel exige confirm=true. Tout envoi au
@@ -203,9 +234,7 @@ func (t writeTool) inputSchema(rc routeContract) (*jsonschema.Schema, error) {
 	props := map[string]any{}
 	required := []any{}
 	for _, p := range t.ids {
-		props[p.name] = map[string]any{
-			"type": "string", "format": "uuid", "description": "Identifiant (UUID) " + p.of + ".",
-		}
+		props[p.name] = p.schema()
 		required = append(required, p.name)
 	}
 
@@ -283,6 +312,11 @@ func (t writeTool) inputSchema(rc routeContract) (*jsonschema.Schema, error) {
 	if d, ok := rc.schema["description"].(string); ok && d != "" && t.prepare == nil {
 		raw["description"] = d
 	}
+	return toSchema(raw)
+}
+
+// toSchema lit un schema ecrit en objet JSON et verifie qu'il se resout.
+func toSchema(raw map[string]any) (*jsonschema.Schema, error) {
 	encoded, err := json.Marshal(raw)
 	if err != nil {
 		return nil, err
@@ -321,10 +355,10 @@ func (s *Server) runWrite(ctx context.Context, sess *session, t writeTool, kind 
 		}
 		delete(body, argConfirm)
 	}
-	ids := make([]uuid.UUID, 0, len(t.ids))
+	ids := make([]string, 0, len(t.ids))
 	for _, p := range t.ids {
 		raw, _ := body[p.name].(string)
-		id, err := parseID(p.name, raw)
+		id, err := p.parse(raw)
 		if err != nil {
 			return nil, err
 		}

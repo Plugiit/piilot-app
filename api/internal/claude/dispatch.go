@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -60,8 +61,9 @@ type request struct {
 	// tool : l'outil qui rappelle, pour le journal d'audit.
 	tool  string
 	route route
-	// ids remplissent les {…} du motif, dans l'ordre.
-	ids   []uuid.UUID
+	// ids remplissent les {…} du motif, dans l'ordre : des UUID reformates
+	// ou des codes deja valides (le code d'un role).
+	ids   []string
 	query url.Values
 	// body : encode en JSON. Ignore si raw est renseigne.
 	body any
@@ -128,6 +130,8 @@ func (s *Server) call(_ context.Context, sess *session, r request) (any, error) 
 	if status >= 400 {
 		e := &apiError{Status: status}
 		_ = json.Unmarshal(body, e)
+		// Un refus rend son detail a Claude : masque comme une reponse.
+		redactSecrets(map[string]any(e.Details))
 		return nil, e
 	}
 	if len(bytes.TrimSpace(body)) == 0 {
@@ -137,11 +141,46 @@ func (s *Server) call(_ context.Context, sess *session, r request) (any, error) 
 	if err := json.Unmarshal(body, &out); err != nil {
 		return nil, fmt.Errorf("reponse illisible : %w", err)
 	}
+	redactSecrets(out)
 	// Le resultat structure d'un outil est un objet JSON.
 	if _, isObject := out.(map[string]any); !isObject {
 		out = map[string]any{"items": out}
 	}
 	return out, nil
+}
+
+// secretKeys : ce qu'une route peut rendre et qui ne doit jamais partir vers
+// Claude, donc chez Anthropic : secrets de webhooks, jetons, liens
+// d'invitation ou de reinitialisation (qui valent un mot de passe),
+// adresses de webhook qui portent leur jeton. Les reglages qui en ont besoin
+// se relisent dans l'ecran de Piilot.
+var secretKeys = map[string]bool{
+	"secret": true, "token": true, "link": true, "webhook_url": true, "hook_url": true, "urls": true,
+	"password": true, "imap_password": true, "api_key": true, "api_token": true,
+	"access_token": true, "refresh_token": true,
+}
+
+// redacted : ce que Claude lit a la place d'un secret.
+const redacted = "[masqué : un secret ne sort jamais vers Claude ; il se lit dans l'écran de Piilot]"
+
+// redactSecrets masque les secrets d'une reponse, a toute profondeur. Les
+// drapeaux qui disent seulement si un secret est renseigne (api_key_set…)
+// restent lisibles.
+func redactSecrets(v any) {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, child := range x {
+			if secretKeys[k] && child != nil && child != "" {
+				x[k] = redacted
+				continue
+			}
+			redactSecrets(child)
+		}
+	case []any:
+		for _, child := range x {
+			redactSecrets(child)
+		}
+	}
 }
 
 // toolKey : la cle de la marque d'un rappel.
@@ -172,19 +211,26 @@ func (s *Server) open(routes ...route) {
 	}
 }
 
-// build remplit le motif. Les identifiants sont des UUID reformates : rien
-// d'autre n'entre dans le chemin.
-func (r route) build(ids []uuid.UUID) (string, error) {
+// segmentPattern : ce qui peut entrer dans un chemin. Un UUID reformate ou
+// un code (celui d'un role) passe ; un point, une barre, un pourcent jamais.
+var segmentPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// build remplit le motif. Chaque segment est revalide ici, quel que soit
+// l'outil qui l'a produit : rien d'autre n'entre dans le chemin.
+func (r route) build(ids []string) (string, error) {
 	var b strings.Builder
 	rest := r.pattern
 	for _, id := range ids {
+		if !segmentPattern.MatchString(id) {
+			return "", fmt.Errorf("motif %s : segment refuse", r.pattern)
+		}
 		start := strings.IndexByte(rest, '{')
 		end := strings.IndexByte(rest, '}')
 		if start < 0 || end < start {
 			return "", fmt.Errorf("motif %s : trop d'identifiants", r.pattern)
 		}
 		b.WriteString(rest[:start])
-		b.WriteString(id.String())
+		b.WriteString(id)
 		rest = rest[end+1:]
 	}
 	if strings.ContainsRune(rest, '{') {

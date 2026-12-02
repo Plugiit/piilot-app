@@ -21,24 +21,17 @@ import (
 	"github.com/plugiit/piilot-app/api/internal/usecase"
 )
 
-// listTools rend les outils tels que Claude les voit.
+// listTools rend tous les outils, tels que Claude les voit avec une
+// connexion qui detient toutes les portees. Une liste partielle ferait
+// passer a vide les tests qui la parcourent.
 func listTools(t *testing.T, s *Server) []*mcp.Tool {
 	t.Helper()
-	ct, st := mcp.NewInMemoryTransports()
-	ctx := context.Background()
-	if _, err := s.mcp.Connect(ctx, st, nil); err != nil {
-		t.Fatal(err)
+	s.cfg.Auth = stubAuth{caller: caller(usecase.KnownScopes()...)}
+	tools := listOver(t, s).Tools
+	if len(tools) != len(s.scopes) {
+		t.Fatalf("%d outils listes sur %d declares", len(tools), len(s.scopes))
 	}
-	c, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "test"}, nil).Connect(ctx, ct, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = c.Close() })
-	res, err := c.ListTools(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return res.Tools
+	return tools
 }
 
 // schemaOf lit le schema d'entree d'un outil en JSON generique.
@@ -83,9 +76,14 @@ func TestLesAnnotationsDisentCeQueFaitChaqueOutil(t *testing.T) {
 		if a == nil || a.DestructiveHint == nil && !a.ReadOnlyHint {
 			t.Fatalf("%s : annotations incompletes", tool.Name)
 		}
-		if scope == usecase.ScopeRead {
-			if !a.ReadOnlyHint {
-				t.Fatalf("%s : une lecture doit se dire en lecture seule", tool.Name)
+		if scope == usecase.ScopeRead && !a.ReadOnlyHint {
+			t.Fatalf("%s : une lecture doit se dire en lecture seule", tool.Name)
+		}
+		// Une lecture peut exiger plus que « Lire » (l'annuaire des comptes,
+		// les e-mails a trier) ; elle reste une lecture.
+		if a.ReadOnlyHint {
+			if scope == "" {
+				t.Fatalf("%s : portee manquante", tool.Name)
 			}
 			continue
 		}
@@ -383,7 +381,7 @@ func TestUnEnvoiAuClientExigeUneConfirmation(t *testing.T) {
 	})
 	addWrite(s, writeTool{
 		name: "test_send_report", title: "Envoyer", lead: "Envoie le rapport.", scope: usecase.ScopeWrite,
-		route: admin(http.MethodPost, "/reports/{id}/send"), ids: []pathID{{"report_id", "du rapport"}}, effect: toClient,
+		route: admin(http.MethodPost, "/reports/{id}/send"), ids: []pathID{{name: "report_id", of: "du rapport"}}, effect: toClient,
 	})
 	report := uuid.NewString()
 
@@ -479,11 +477,19 @@ func TestUneReponseAuClientEstConfirmeeEtPublique(t *testing.T) {
 
 // closedRoutes : ce que l'arbitrage laisse hors du connecteur. Mettre a jour
 // Piilot ou un site client touche la production : c'est un geste fait dans
-// l'interface, pas confie a Claude.
+// l'interface, pas confie a Claude. Le jeton de sauvegarde d'un site ne se
+// montre qu'une fois : tire par Claude, il serait masque et donc perdu.
+// Les fichiers (exports RGPD, CSV, pieces jointes) ne sont pas du JSON :
+// aucun outil ne les telecharge.
 var closedRoutes = []route{
 	admin(http.MethodPost, "/system/update"),
 	admin(http.MethodPost, "/system/update/check"),
 	admin(http.MethodPost, "/projects/{id}/site-updates/runs"),
+	admin(http.MethodPost, "/projects/{id}/site-sources/backup-token"),
+	admin(http.MethodGet, "/rgpd/exports/{id}/download"),
+	admin(http.MethodGet, "/exports/{entity}"),
+	route{http.MethodPatch, "/api/v1/auth/me"},
+	route{http.MethodPost, "/api/v1/auth/me/password"},
 }
 
 func TestCertainesRoutesRestentFermees(t *testing.T) {

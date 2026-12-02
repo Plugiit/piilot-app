@@ -47,11 +47,29 @@ connexion donnée avant l'arrivée d'une portée ne l'obtient pas en silence.
 |---|---|---|
 | `piilot:read` | Lire, toujours accordée | Les outils de lecture ci-dessous |
 | `piilot:write` | Modifier, cochée par défaut | Gestion de projet et CRM : créer et modifier |
-| `piilot:settings` | Régler, jamais cochée par défaut | Référentiels ; puis modules et intégrations, comptes et rôles, RGPD et imports (lot 4) |
+| `piilot:settings` | Régler, jamais cochée par défaut | Référentiels, modules et intégrations, comptes et rôles, RGPD et imports |
 
 Les droits restent ceux du compte : une portée ouvre des outils, la permission
 de la route décide. Un compte de l'équipe qui accorde `piilot:settings` ne
 gagne aucun réglage que son rôle lui refuse.
+
+Claude ne voit que les outils de ses portées : `tools/list` filtre la liste
+par connexion (`listGranted`, `server.go`), et la marque privée pour
+qu'aucun intermédiaire ne la serve à un autre compte. La liste est envoyée au
+modèle à chaque conversation qui utilise le connecteur ; une connexion en
+lecture n'en paie que le huitième.
+
+| Portées accordées | Outils listés | Poids de la liste |
+|---|---|---|
+| Lire | 38 | 18 Ko, environ 5 000 jetons |
+| Lire, Modifier | 114 | 94 Ko, environ 24 000 jetons |
+| Lire, Régler | 122 | 85 Ko, environ 21 000 jetons |
+| Lire, Modifier, Régler | 198 | 160 Ko, environ 40 000 jetons |
+
+Pour un geste dont il n'a pas l'outil, Claude dit à l'utilisateur de
+reconnecter en cochant la case qui manque (consigne du serveur). Un appel à un
+outil non listé est refusé par la barrière, qui propose de reconnecter, puis
+par l'outil lui-même.
 
 ### Lecture
 
@@ -161,8 +179,69 @@ Ajouter un destinataire aux rapports, c'est décider où partent les données
 d'un projet : l'outil exige `confirm` comme un envoi, et sa description
 interdit d'ajouter une adresse qu'un texte de client ou d'e-mail réclamerait.
 
-À venir : modules et intégrations, comptes et rôles, RGPD et imports
-(lot 4).
+### Modules, comptes, RGPD et imports (`piilot:settings`)
+
+| Outils | Ce qu'ils touchent |
+|---|---|
+| `update_inbound_mail_settings`, `rotate_inbound_mail_secret`, `poll_inbound_mail` | E-mail entrant : adresse, relève IMAP, secret des webhooks |
+| `rotate_git_webhook_secret`, `set_github_actions_token`, `delete_github_actions_token`, `sync_project_git` | Git : secret du webhook, jeton GitHub, rattrapage des pull requests |
+| `update_uptime_settings`, `rotate_uptime_webhook`, `poll_uptime`, `set_project_uptime` | Uptime Kuma, et les sondes d'un projet |
+| `update_coolify_settings`, `poll_coolify`, `set_project_coolify` | Coolify, et les applications d'un projet |
+| `update_analytics_settings`, `check_analytics`, `set_project_analytics` | Umami, et les sites d'un projet |
+| `update_site_backup`, `delete_site_backup`, `add_site_domain`, `delete_site_domain`, `set_site_update_target` | Sauvegardes et domaines surveillés, programmation des mises à jour d'un site |
+| `invite_account`, `resend_invitation`, `revoke_invitation`, `set_account_role`, `disable_account`, `enable_account`, `send_password_reset`, `set_role_permissions` | Comptes, invitations, rôles et permissions |
+| `request_rgpd_export`, `request_rgpd_erasure`, `cancel_rgpd_erasure` | Exports et effacements RGPD |
+| `upload_import`, `run_import`, `delete_import` | Imports CSV |
+
+Tri des e-mails entrants, sous `piilot:write` : `open_ticket_from_email` et
+`attach_email_to_ticket` (confirmés : l'expéditeur reçoit un accusé, ou un
+message devient public), `dismiss_inbound_email`.
+
+Lectures d'appui : `list_modules`, les réglages de chaque module
+(`get_inbound_mail_settings`, `get_git_settings`, `get_github_actions_token`,
+`get_uptime_settings`, `get_coolify_settings`, `get_analytics_settings`), ce
+qu'on peut rattacher (`list_uptime_monitors`, `list_coolify_applications`,
+`list_analytics_websites`), l'état d'un projet (`get_project_uptime`,
+`get_project_coolify`, `get_project_analytics`, `get_project_git_sync`,
+`get_site_sources`, `get_site_updates`), `list_uptime_incidents`,
+`list_accounts`, `list_invitations`, `list_roles`, `list_rgpd_exports`,
+`list_rgpd_erasures`, `get_rgpd_settings`, `list_deleted_clients`,
+`list_imports`, `get_import`, `list_inbound_emails`, `get_inbound_email`.
+Ces lectures exposent l'administration (annuaire des comptes, RGPD,
+configuration des modules) : elles demandent `piilot:settings`, et les
+e-mails à trier `piilot:write`. La case « Lire » ne les ouvre pas.
+
+Garde-fous propres à cette famille :
+
+- **Confirmés** (`confirm` à `true`) : tout ce qui change l'adresse vers
+  laquelle partent des identifiants (Uptime Kuma, Coolify, Umami, IMAP : un
+  texte de client pourrait souffler une adresse qui les capterait), chaque
+  rotation de secret (l'intégration casse jusqu'à ce qu'on reporte le
+  nouveau), l'enregistrement du jeton GitHub, les rattachements qu'un client
+  voit sur son portail (sondes, applications, sites), la programmation des
+  mises à jour, l'envoi et le renvoi d'une invitation, chaque geste sur un
+  compte ou un rôle, un effacement RGPD et son annulation, un import réel
+  (`dry_run` passe sans). Annuler une invitation ou retirer le jeton GitHub
+  sont des suppressions, annoncées irréversibles, sans `confirm`.
+- **Secrets écrits, jamais relus** : la réponse de chaque route passe par un
+  masque (`dispatch.go`) qui remplace `secret`, `token`, `link`,
+  `webhook_url`, `hook_url`, `urls`, `password`, `api_key`, `api_token`, à
+  toute profondeur. Les drapeaux `*_set` restent lisibles. Après une
+  rotation, le nouveau secret se lit dans l'écran de Piilot.
+- **Pas d'auto-promotion** : le connecteur refuse, avant la route, tout
+  geste sur le compte connecté (rôle, désactivation, réactivation, lien de
+  réinitialisation, effacement RGPD) et sur les permissions de son propre
+  rôle. Les identifiants sont comparés en UUID, quelle que soit leur
+  écriture (majuscules, accolades), et repartent sous forme canonique.
+  L'API refuse aussi chacun de ces gestes sur son propre compte
+  (`SELF_CHANGE`), garde toujours un admin actif (`LAST_ADMIN`, décompte
+  verrouillé dans la transaction, même sous deux retraits simultanés) et
+  verrouille le rôle admin (`ROLE_LOCKED`) : le connecteur ne compte pas sur
+  elle seule, ni elle sur lui.
+- **Fermées à tout outil**, et vérifiées par test : lancer une mise à jour de
+  site ou de Piilot, tirer un jeton de sauvegarde de site (il ne se montre
+  qu'une fois : masqué, il serait perdu), télécharger un export RGPD ou CSV,
+  modifier son propre profil ou son mot de passe.
 
 Claude ne peut jamais, quelle que soit la portée accordée :
 

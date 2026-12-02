@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/google/uuid"
-
 	"github.com/plugiit/piilot-app/api/internal/usecase"
 )
 
@@ -14,18 +12,18 @@ import (
 // n'ecrit au client ; les envois, publications et suppressions sont a part.
 
 var (
-	idProject     = pathID{"project_id", "du projet"}
-	idTask        = pathID{"task_id", "de la tâche"}
-	idSubtask     = pathID{"subtask_id", "de la sous-tâche"}
-	idMilestone   = pathID{"milestone_id", "du jalon"}
-	idDeliverable = pathID{"deliverable_id", "du livrable"}
-	idTimeEntry   = pathID{"time_entry_id", "de la saisie de temps"}
-	idTicket      = pathID{"ticket_id", "du ticket"}
-	idDocument    = pathID{"document_id", "du document"}
-	idReport      = pathID{"acceptance_report_id", "du PV de recette"}
-	idAmendment   = pathID{"amendment_id", "de l'avenant"}
-	idClient      = pathID{"client_id", "du client"}
-	idContact     = pathID{"contact_id", "du contact"}
+	idProject     = pathID{name: "project_id", of: "du projet"}
+	idTask        = pathID{name: "task_id", of: "de la tâche"}
+	idSubtask     = pathID{name: "subtask_id", of: "de la sous-tâche"}
+	idMilestone   = pathID{name: "milestone_id", of: "du jalon"}
+	idDeliverable = pathID{name: "deliverable_id", of: "du livrable"}
+	idTimeEntry   = pathID{name: "time_entry_id", of: "de la saisie de temps"}
+	idTicket      = pathID{name: "ticket_id", of: "du ticket"}
+	idDocument    = pathID{name: "document_id", of: "du document"}
+	idReport      = pathID{name: "acceptance_report_id", of: "du PV de recette"}
+	idAmendment   = pathID{name: "amendment_id", of: "de l'avenant"}
+	idClient      = pathID{name: "client_id", of: "du client"}
+	idContact     = pathID{name: "contact_id", of: "du contact"}
 )
 
 func admin(method, path string) route { return route{method, "/api/v1/admin" + path} }
@@ -280,7 +278,7 @@ var clientFields = []string{
 // keepClientFields complete une modification de client avec la fiche
 // actuelle : la route remplace tout, Claude ne doit pas effacer ce qu'il n'a
 // pas mentionne.
-func keepClientFields(ctx context.Context, s *Server, sess *session, ids []uuid.UUID, body map[string]any) error {
+func keepClientFields(ctx context.Context, s *Server, sess *session, ids []string, body map[string]any) error {
 	out, err := s.call(ctx, sess, request{tool: "update_client", route: rCrmClient, ids: ids})
 	if err != nil {
 		return err
