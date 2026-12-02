@@ -114,11 +114,17 @@ WHERE u.deleted_at IS NULL
        OR (u.firstname || ' ' || u.lastname) ILIKE '%' || sqlc.narg('search')::text || '%'
        OR u.email ILIKE '%' || sqlc.narg('search')::text || '%');
 
--- name: CountActiveAdmins :one
+-- name: LockActiveAdmins :many
 -- Garde-fou : il reste toujours au moins un administrateur actif. Sans lui,
 -- plus personne ne pourrait gerer les comptes ni les droits.
-SELECT count(*) FROM users
-WHERE role = 'admin' AND deleted_at IS NULL AND disabled_at IS NULL;
+-- Les lignes restent verrouillees jusqu'a la fin de la transaction : deux
+-- retraits simultanes passent l'un apres l'autre, et le second ne voit plus
+-- l'admin que le premier a retire. Toujours dans l'ordre des id, pour que deux
+-- transactions ne s'attendent pas l'une l'autre.
+SELECT id FROM users
+WHERE role = 'admin' AND deleted_at IS NULL AND disabled_at IS NULL
+ORDER BY id
+FOR UPDATE;
 
 -- name: SetUserRole :exec
 UPDATE users SET role = $2, updated_at = now()

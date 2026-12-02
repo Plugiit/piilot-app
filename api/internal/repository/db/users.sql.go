@@ -56,20 +56,6 @@ func (q *Queries) CountAccounts(ctx context.Context, arg CountAccountsParams) (i
 	return count, err
 }
 
-const countActiveAdmins = `-- name: CountActiveAdmins :one
-SELECT count(*) FROM users
-WHERE role = 'admin' AND deleted_at IS NULL AND disabled_at IS NULL
-`
-
-// Garde-fou : il reste toujours au moins un administrateur actif. Sans lui,
-// plus personne ne pourrait gerer les comptes ni les droits.
-func (q *Queries) CountActiveAdmins(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, countActiveAdmins)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const countUsers = `-- name: CountUsers :one
 SELECT count(*) FROM users
 WHERE deleted_at IS NULL
@@ -420,6 +406,39 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]User, e
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockActiveAdmins = `-- name: LockActiveAdmins :many
+SELECT id FROM users
+WHERE role = 'admin' AND deleted_at IS NULL AND disabled_at IS NULL
+ORDER BY id
+FOR UPDATE
+`
+
+// Garde-fou : il reste toujours au moins un administrateur actif. Sans lui,
+// plus personne ne pourrait gerer les comptes ni les droits.
+// Les lignes restent verrouillees jusqu'a la fin de la transaction : deux
+// retraits simultanes passent l'un apres l'autre, et le second ne voit plus
+// l'admin que le premier a retire. Toujours dans l'ordre des id, pour que deux
+// transactions ne s'attendent pas l'une l'autre.
+func (q *Queries) LockActiveAdmins(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockActiveAdmins)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

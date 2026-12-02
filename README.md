@@ -879,8 +879,10 @@ en base, avec de nouvelles tentatives si le serveur ne répond pas. Sans SMTP,
 rien ne bloque : les liens s'affichent à l'écran, à transmettre soi-même, et
 la page « mot de passe oublié » oriente vers un administrateur.
 
-**Garde-fous** : un administrateur ne peut ni se désactiver ni changer son
-propre rôle, et il reste toujours au moins un administrateur actif.
+**Garde-fous** : un administrateur ne peut ni se désactiver, ni changer son
+propre rôle, ni se créer un lien de réinitialisation (il change son mot de
+passe depuis *Mon compte*). Il reste toujours au moins un administrateur
+actif, même quand deux retraits arrivent en même temps.
 
 ### Mise à jour depuis l'interface
 

@@ -514,11 +514,6 @@ func (s *AccountService) SetRole(ctx context.Context, actor, id uuid.UUID, role 
 	if user.Role == role {
 		return nil
 	}
-	if user.Role == "admin" && user.DisabledAt == nil {
-		if err := s.keepOneAdmin(ctx); err != nil {
-			return err
-		}
-	}
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -527,6 +522,11 @@ func (s *AccountService) SetRole(ctx context.Context, actor, id uuid.UUID, role 
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := s.q.WithTx(tx)
 
+	if role != "admin" {
+		if err := keepOneAdmin(ctx, q, id); err != nil {
+			return err
+		}
+	}
 	if err := q.SetUserRole(ctx, db.SetUserRoleParams{ID: id, Role: role}); err != nil {
 		return fmt.Errorf("changement de role : %w", err)
 	}
@@ -546,11 +546,6 @@ func (s *AccountService) Disable(ctx context.Context, actor, id uuid.UUID) error
 	if user.DisabledAt != nil {
 		return nil
 	}
-	if user.Role == "admin" {
-		if err := s.keepOneAdmin(ctx); err != nil {
-			return err
-		}
-	}
 
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -559,6 +554,9 @@ func (s *AccountService) Disable(ctx context.Context, actor, id uuid.UUID) error
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := s.q.WithTx(tx)
 
+	if err := keepOneAdmin(ctx, q, id); err != nil {
+		return err
+	}
 	if err := q.DisableUser(ctx, id); err != nil {
 		return fmt.Errorf("desactivation : %w", err)
 	}
@@ -613,7 +611,15 @@ func (s *AccountService) Enable(ctx context.Context, actor, id uuid.UUID) error 
 // PasswordResetLink cree un lien de reinitialisation pour un compte, a la
 // demande d'un admin. C'est le recours quand la personne n'a plus acces a sa
 // boite mail, ou quand l'instance n'envoie pas d'e-mails.
+//
+// Jamais sur son propre compte : le lien vaut un mot de passe, et celui qui
+// tient la session d'un admin s'en ferait un acces durable, qui survit a la
+// fermeture de la session. Pour soi, on change son mot de passe depuis Mon
+// compte, en donnant l'actuel.
 func (s *AccountService) PasswordResetLink(ctx context.Context, actor, id uuid.UUID) (SentLink, error) {
+	if actor == id {
+		return SentLink{}, ErrSelfChange.WithMessage("Changez votre propre mot de passe depuis Mon compte")
+	}
 	user, err := s.q.GetUserByID(ctx, id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -648,13 +654,19 @@ func (s *AccountService) guardChange(ctx context.Context, actor, id uuid.UUID) (
 	return user, nil
 }
 
-// keepOneAdmin refuse l'operation si elle retirerait le dernier admin actif.
-func (s *AccountService) keepOneAdmin(ctx context.Context) error {
-	admins, err := s.q.CountActiveAdmins(ctx)
+// keepOneAdmin refuse de retirer id s'il est le dernier admin actif.
+//
+// A appeler dans la transaction qui le retire, avant toute autre ecriture :
+// les admins actifs y restent verrouilles jusqu'au commit. Deux retraits
+// simultanes passent alors l'un apres l'autre, et le second compte ce que le
+// premier a laisse. La decision se prend sur ces lignes verrouillees, pas sur
+// une lecture faite avant la transaction.
+func keepOneAdmin(ctx context.Context, q *db.Queries, id uuid.UUID) error {
+	admins, err := q.LockActiveAdmins(ctx)
 	if err != nil {
-		return fmt.Errorf("comptage des administrateurs : %w", err)
+		return fmt.Errorf("verrou des administrateurs : %w", err)
 	}
-	if admins <= 1 {
+	if len(admins) <= 1 && slices.Contains(admins, id) {
 		return ErrLastAdmin
 	}
 	return nil
