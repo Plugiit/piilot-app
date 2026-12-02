@@ -53,6 +53,24 @@ Les droits restent ceux du compte : une portée ouvre des outils, la permission
 de la route décide. Un compte de l'équipe qui accorde `piilot:settings` ne
 gagne aucun réglage que son rôle lui refuse.
 
+Claude ne voit que les outils de ses portées : `tools/list` filtre la liste
+par connexion (`listGranted`, `server.go`), et la marque privée pour
+qu'aucun intermédiaire ne la serve à un autre compte. La liste est envoyée au
+modèle à chaque conversation qui utilise le connecteur ; une connexion en
+lecture n'en paie que le huitième.
+
+| Portées accordées | Outils listés | Poids de la liste |
+|---|---|---|
+| Lire | 38 | 18 Ko, environ 5 000 jetons |
+| Lire, Modifier | 114 | 94 Ko, environ 24 000 jetons |
+| Lire, Régler | 122 | 85 Ko, environ 21 000 jetons |
+| Lire, Modifier, Régler | 198 | 160 Ko, environ 40 000 jetons |
+
+Pour un geste dont il n'a pas l'outil, Claude dit à l'utilisateur de
+reconnecter en cochant la case qui manque (consigne du serveur). Un appel à un
+outil non listé est refusé par la barrière, qui propose de reconnecter, puis
+par l'outil lui-même.
+
 ### Lecture
 
 | Outil | Ce qu'il rend |
