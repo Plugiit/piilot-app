@@ -91,15 +91,20 @@ type writeTool struct {
 	prepare func(ctx context.Context, s *Server, sess *session, ids []uuid.UUID, body map[string]any) error
 	// reads : routes de lecture que prepare rappelle.
 	reads []route
+	// confirm : exige confirm=true meme hors envoi au client (qui reçoit
+	// les e-mails du client, par exemple).
+	confirm bool
 }
 
 // registerWriteTools declare les outils d'ecriture, famille par famille.
 func registerWriteTools(s *Server) {
 	registerProjectTools(s)
+	registerSettingsTools(s)
 }
 
-// confirmed : les outils dont l'appel exige confirm=true.
-func (t writeTool) confirmed() bool { return t.effect == toClient }
+// confirmed : les outils dont l'appel exige confirm=true. Tout envoi au
+// client l'exige.
+func (t writeTool) confirmed() bool { return t.effect == toClient || t.confirm }
 
 // Champs propres aux outils, ajoutes au schema de la route.
 const (
@@ -110,7 +115,7 @@ const (
 )
 
 var (
-	errConfirm    = errors.New("action vers le client non confirmée : décrivez à l'utilisateur ce qui va partir, attendez son accord explicite, puis rappelez l'outil avec confirm à true")
+	errConfirm    = errors.New("action non confirmée : décrivez-la à l'utilisateur, attendez son accord explicite, puis rappelez l'outil avec confirm à true")
 	errFile       = errors.New("fichier : donnez file_name, et soit file_base64 (contenu encodé en base64), soit file_text (texte brut en UTF-8)")
 	errFileBase64 = errors.New("fichier : contenu base64 illisible")
 )
@@ -123,6 +128,9 @@ func (t writeTool) effectNote() string {
 	case toClient:
 		return "Écrit au client. Décrivez à l'utilisateur ce qui va partir et à qui, attendez son accord explicite, puis appelez avec confirm à true."
 	case sensitive:
+		if t.confirm {
+			return "Réglage sensible. Décrivez le changement à l'utilisateur, attendez son accord explicite, puis appelez avec confirm à true."
+		}
 		return "Réglage sensible. Demandez l'accord de l'utilisateur avant l'appel."
 	default:
 		return ""
@@ -138,6 +146,9 @@ func addWrite(s *Server, t writeTool) {
 	}
 	if t.confirmIf != nil && t.confirmed() {
 		panic(fmt.Sprintf("outil %s : confirmation toujours et sous condition a la fois", t.name))
+	}
+	if t.confirm && t.effect != sensitive {
+		panic(fmt.Sprintf("outil %s : confirm hors reglage sensible, l'effet doit le dire", t.name))
 	}
 	if _, dup := s.scopes[t.name]; dup {
 		panic(fmt.Sprintf("outil %s declare deux fois", t.name))
@@ -254,7 +265,7 @@ func (t writeTool) inputSchema(rc routeContract) (*jsonschema.Schema, error) {
 	if t.confirmed() {
 		props[argConfirm] = map[string]any{
 			"type": "boolean", "const": true,
-			"description": "true, une fois l'accord explicite de l'utilisateur obtenu pour cet envoi.",
+			"description": "true, une fois l'accord explicite de l'utilisateur obtenu pour ce geste précis.",
 		}
 		required = append(required, argConfirm)
 	}

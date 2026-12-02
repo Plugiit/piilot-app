@@ -47,7 +47,7 @@ connexion donnée avant l'arrivée d'une portée ne l'obtient pas en silence.
 |---|---|---|
 | `piilot:read` | Lire, toujours accordée | Les outils de lecture ci-dessous |
 | `piilot:write` | Modifier, cochée par défaut | Gestion de projet et CRM : créer et modifier |
-| `piilot:settings` | Régler, jamais cochée par défaut | Référentiels, modules et intégrations, comptes et rôles, RGPD et imports. Proposée avec ses premiers outils (lot 2) |
+| `piilot:settings` | Régler, jamais cochée par défaut | Référentiels ; puis modules et intégrations, comptes et rôles, RGPD et imports (lot 4) |
 
 Les droits restent ceux du compte : une portée ouvre des outils, la permission
 de la route décide. Un compte de l'équipe qui accorde `piilot:settings` ne
@@ -106,15 +106,35 @@ Les outils qui remplacent une fiche, une liste ou un fichier en entier
 (`update_time_entry`, `update_contact`, `set_project_team`,
 `set_task_assignees`, logos) se disent destructifs : un champ omis s'efface.
 
-À venir, avec leurs lots : réglages et référentiels (lot 2), envois au client
-et suppressions (lot 3), modules et intégrations, comptes et rôles, RGPD et
-imports (lot 4).
+### Référentiels (`piilot:settings`)
+
+| Outils | Ce qu'ils touchent |
+|---|---|
+| `create_project_template`, `update_project_template`, `delete_project_template` | Modèles de projet (remplacés en entier) |
+| `create_service`, `update_service`, `delete_service` | Services |
+| `create_reply_template`, `update_reply_template`, `delete_reply_template` | Réponses types des tickets |
+| `create_maintenance_plan`, `update_maintenance_plan`, `delete_maintenance_plan`, `set_project_maintenance` | Formules de maintenance, formule d'un projet ; modifier une formule ou en attribuer une est confirmé : le client voit ses minutes sur son portail |
+| `create_sidebar_app`, `update_sidebar_app`, `delete_sidebar_app`, `upload_sidebar_app_logo`, `delete_sidebar_app_logo`, `reset_sidebar_app_logo` | Applications de la barre latérale |
+| `update_acceptance_settings` | Relances, recette tacite et garantie des nouveaux PV |
+| `update_report_settings` | Envoi des rapports mensuels, confirmé : en automatique, ils partent sans validation |
+| `set_report_recipients` | Destinataires du rapport d'un projet, confirmé : les rapports partiront à ces adresses |
+
+Lectures d'appui : `get_project_template`, `list_reply_templates`,
+`list_maintenance_plans`, `list_sidebar_apps`, `get_acceptance_settings`,
+`get_report_settings`, `get_project_maintenance`, `get_report_recipients`.
+
+Ajouter un destinataire aux rapports, c'est décider où partent les données
+d'un projet : l'outil exige `confirm` comme un envoi, et sa description
+interdit d'ajouter une adresse qu'un texte de client ou d'e-mail réclamerait.
+
+À venir, avec leurs lots : envois au client et suppressions restantes
+(lot 3), modules et intégrations, comptes et rôles, RGPD et imports (lot 4).
 
 Claude ne peut jamais, quelle que soit la portée accordée :
 
 - écrire au client sans l'accord explicite de l'utilisateur, envoi par
   envoi ;
-- supprimer quoi que ce soit (jusqu'au lot 3) ;
+- supprimer un projet, une tâche, un client ou un document (jusqu'au lot 3) ;
 - lancer une mise à jour de site ou de Piilot ;
 - lire un secret, ni modifier son propre compte, son rôle ou ses permissions.
 
