@@ -11,7 +11,7 @@ de release GitHub. Voir « Publier une version » dans le README.
 
 <!-- releases -->
 
-## [1.7.2] — Exemplaires signés et connecteur Claude en écriture
+## [1.7.2] — Exemplaires signés et connecteur Claude en écriture · 2026-12-02
 
 Deux nouveautés et un correctif. L'admin enregistre désormais une pièce signée hors du portail (un devis renvoyé signé par e-mail, un PV signé sur papier), qui vaut décision. Le connecteur Claude passe de la lecture à l'écriture sur tout le back-office. Enfin, l'API refuse les gestes dangereux sur son propre compte et ne laisse plus disparaître le dernier admin.
 
