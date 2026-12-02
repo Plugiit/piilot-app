@@ -1203,7 +1203,7 @@ SELECT s.id AS id,
                 'id', s.id, 'created_at', s.created_at, 'project_id', s.project_id,
                 'document_version_id', s.document_version_id, 'acceptance_report_id', s.acceptance_report_id,
                 'amendment_id', s.amendment_id, 'signed_on', s.signed_on, 'channel', s.channel,
-                'replaced', true)
+                'replaced', true, 'file_erased_at', s.file_erased_at)
             ELSE to_jsonb(s) - 'storage_key'::text - 'uploaded_by'::text - 'uploader_email'::text
                  - 'uploader_name'::text - 'replace_reason'::text || jsonb_build_object(
                 'sha256', encode(s.sha256, 'hex'),
@@ -1231,7 +1231,8 @@ type RgpdClientSignedCopiesRow struct {
 // Client : les exemplaires signes deposes sur ses projets, empreintes
 // comprises, sans l'identite du salarie qui les a deposes ni le motif d'un
 // remplacement (il peut nommer un autre client). Un exemplaire remplace a pu
-// etre le fichier d'un autre client : il se reduit a ce qui le situe.
+// etre le fichier d'un autre client : il se reduit a ce qui le situe, et dit
+// si ce fichier a ete efface pour cette raison.
 func (q *Queries) RgpdClientSignedCopies(ctx context.Context, arg RgpdClientSignedCopiesParams) ([]RgpdClientSignedCopiesRow, error) {
 	rows, err := q.db.Query(ctx, rgpdClientSignedCopies, arg.Subject, arg.After, arg.PageSize)
 	if err != nil {

@@ -164,7 +164,7 @@ func run(cfg config.Config, log *slog.Logger) error {
 	amendmentService.SetMail(cfg.URLFor(spaces.Client), sender.Configured())
 	// Exemplaires signes hors plateforme : deposes par l'admin, ils publient
 	// ou emettent la piece au besoin, sans e-mail au client.
-	signedCopyService := usecase.NewSignedCopyService(pool, documentService, acceptanceService, amendmentService, notifyBus)
+	signedCopyService := usecase.NewSignedCopyService(pool, documentService, acceptanceService, amendmentService, notifyBus, log)
 	portalService.SetLinkSecret(cfg.JWTSecret)
 
 	// Le bot Discord : ses cles, la liaison des comptes et le flux qu'il relit.

@@ -28,10 +28,29 @@ func (q *Queries) EraseDeleteClientSignedCopies(ctx context.Context, clientID uu
 	return result.RowsAffected(), nil
 }
 
+const eraseSignedCopyFile = `-- name: EraseSignedCopyFile :one
+UPDATE signed_copies
+SET file_erased_at = now(), filename = '', note = ''
+WHERE id = $1 AND file_erased_at IS NULL
+RETURNING storage_key
+`
+
+// Le fichier remplace etait la piece d'un autre client : la ligne garde ses
+// dates, ses empreintes et le motif de son remplacement, et perd son nom de
+// fichier et sa note. La garde ne l'admet qu'une fois, dans la transaction du
+// remplacement ; le fichier quitte le disque apres sa validation.
+func (q *Queries) EraseSignedCopyFile(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, eraseSignedCopyFile, id)
+	var storage_key string
+	err := row.Scan(&storage_key)
+	return storage_key, err
+}
+
 const getSignedCopy = `-- name: GetSignedCopy :one
 SELECT
     s.id, s.project_id, s.document_version_id, s.acceptance_report_id, s.amendment_id,
     s.original_sha256, s.signed_on, s.channel, s.filename, s.size_bytes, s.storage_key, s.sha256,
+    s.file_erased_at,
     d.id AS document_id, d.kind AS document_kind,
     EXISTS (SELECT 1 FROM signed_copies n WHERE n.replaces_id = s.id) AS replaced
 FROM signed_copies s
@@ -54,14 +73,15 @@ type GetSignedCopyRow struct {
 	SizeBytes          int64      `json:"size_bytes"`
 	StorageKey         string     `json:"storage_key"`
 	Sha256             []byte     `json:"sha256"`
+	FileErasedAt       *time.Time `json:"file_erased_at"`
 	DocumentID         *uuid.UUID `json:"document_id"`
 	DocumentKind       *string    `json:"document_kind"`
 	Replaced           bool       `json:"replaced"`
 }
 
 // Un exemplaire et ce qu'il faut savoir de sa cible pour le servir ou le
-// remplacer : le type du document (montants caches sans budgets.read), et
-// s'il a deja ete remplace.
+// remplacer : le type du document (montants caches sans budgets.read), s'il
+// a deja ete remplace, et si son fichier a ete efface.
 func (q *Queries) GetSignedCopy(ctx context.Context, id uuid.UUID) (GetSignedCopyRow, error) {
 	row := q.db.QueryRow(ctx, getSignedCopy, id)
 	var i GetSignedCopyRow
@@ -78,6 +98,7 @@ func (q *Queries) GetSignedCopy(ctx context.Context, id uuid.UUID) (GetSignedCop
 		&i.SizeBytes,
 		&i.StorageKey,
 		&i.Sha256,
+		&i.FileErasedAt,
 		&i.DocumentID,
 		&i.DocumentKind,
 		&i.Replaced,
@@ -161,11 +182,43 @@ func (q *Queries) InsertSignedCopy(ctx context.Context, arg InsertSignedCopyPara
 	return i, err
 }
 
+const listErasedSignedCopyKeys = `-- name: ListErasedSignedCopyKeys :many
+SELECT storage_key
+FROM signed_copies
+WHERE file_erased_at IS NOT NULL
+ORDER BY file_erased_at DESC
+LIMIT 1000
+`
+
+// Les fichiers d'un autre client effaces au remplacement : la purge
+// quotidienne les retire encore du disque, sans effet s'ils sont partis. Un
+// echec du disque, ou un arret entre la validation du remplacement et
+// l'effacement, les y aurait laisses.
+func (q *Queries) ListErasedSignedCopyKeys(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, listErasedSignedCopyKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var storage_key string
+		if err := rows.Scan(&storage_key); err != nil {
+			return nil, err
+		}
+		items = append(items, storage_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listEvidenceSignedCopies = `-- name: ListEvidenceSignedCopies :many
 SELECT
     s.id, s.created_at, s.document_version_id, s.acceptance_report_id, s.amendment_id, s.original_sha256,
     s.decision, s.input, s.signed_on, s.channel, s.note, s.filename, s.size_bytes, s.storage_key, s.sha256,
-    s.uploader_email, s.uploader_name, s.replaces_id, s.replace_reason
+    s.uploader_email, s.uploader_name, s.replaces_id, s.replace_reason, s.file_erased_at
 FROM signed_copies s
 WHERE s.project_id = $1
 ORDER BY s.created_at, s.id
@@ -192,9 +245,11 @@ type ListEvidenceSignedCopiesRow struct {
 	UploaderName       string     `json:"uploader_name"`
 	ReplacesID         *uuid.UUID `json:"replaces_id"`
 	ReplaceReason      string     `json:"replace_reason"`
+	FileErasedAt       *time.Time `json:"file_erased_at"`
 }
 
-// Dossier de preuve : tous les exemplaires d'un projet, remplaces compris.
+// Dossier de preuve : tous les exemplaires d'un projet, remplaces compris
+// (un fichier efface y reste comme ligne, sans fichier).
 func (q *Queries) ListEvidenceSignedCopies(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceSignedCopiesRow, error) {
 	rows, err := q.db.Query(ctx, listEvidenceSignedCopies, projectID)
 	if err != nil {
@@ -224,6 +279,7 @@ func (q *Queries) ListEvidenceSignedCopies(ctx context.Context, projectID uuid.U
 			&i.UploaderName,
 			&i.ReplacesID,
 			&i.ReplaceReason,
+			&i.FileErasedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -240,7 +296,7 @@ SELECT
     s.id, s.created_at, s.document_version_id, s.acceptance_report_id, s.amendment_id,
     s.decision, s.input, s.signed_on, s.channel, s.note,
     s.filename, s.size_bytes, s.sha256, s.uploaded_by, s.uploader_email, s.uploader_name,
-    s.replaces_id, s.replace_reason,
+    s.replaces_id, s.replace_reason, s.file_erased_at,
     n.created_at AS replaced_at, n.replace_reason AS replaced_reason
 FROM signed_copies s
 LEFT JOIN project_document_versions v ON v.id = s.document_version_id
@@ -277,6 +333,7 @@ type ListSignedCopiesRow struct {
 	UploaderName       string     `json:"uploader_name"`
 	ReplacesID         *uuid.UUID `json:"replaces_id"`
 	ReplaceReason      string     `json:"replace_reason"`
+	FileErasedAt       *time.Time `json:"file_erased_at"`
 	ReplacedAt         *time.Time `json:"replaced_at"`
 	ReplacedReason     *string    `json:"replaced_reason"`
 }
@@ -312,6 +369,7 @@ func (q *Queries) ListSignedCopies(ctx context.Context, arg ListSignedCopiesPara
 			&i.UploaderName,
 			&i.ReplacesID,
 			&i.ReplaceReason,
+			&i.FileErasedAt,
 			&i.ReplacedAt,
 			&i.ReplacedReason,
 		); err != nil {
@@ -340,6 +398,7 @@ WHERE u.id = $1
   AND u.deleted_at IS NULL
   AND u.disabled_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM signed_copies n WHERE n.replaces_id = s.id)
+  AND s.file_erased_at IS NULL
   AND ((v.published_at IS NOT NULL AND d.deleted_at IS NULL)
     OR (r.issued_at IS NOT NULL AND r.deleted_at IS NULL)
     OR (m.issued_at IS NOT NULL AND m.deleted_at IS NULL))
@@ -399,7 +458,9 @@ LIMIT 10000
 `
 
 // Effacement : les fichiers des exemplaires remplaces, que l'export ne
-// contient pas (RgpdClientFiles) mais que l'effacement retire aussi.
+// contient pas (RgpdClientFiles) mais que l'effacement retire aussi. Un
+// fichier deja efface y reste : le retirer encore est sans effet, et
+// rattrape un effacement du disque qui aurait echoue.
 func (q *Queries) RgpdClientReplacedSignedCopyKeys(ctx context.Context, clientID uuid.UUID) ([]string, error) {
 	rows, err := q.db.Query(ctx, rgpdClientReplacedSignedCopyKeys, clientID)
 	if err != nil {

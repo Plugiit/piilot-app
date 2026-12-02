@@ -197,15 +197,46 @@ func (h *SignedCopies) Replace(c fiber.Ctx) error {
 		return err
 	}
 	defer func() { _ = closer.Close() }()
+	otherClient, err := formFlag(c, "other_client")
+	if err != nil {
+		return err
+	}
 
 	target, err := h.svc.Replace(c.Context(), id, usecase.ReplaceSignedCopyInput{
-		File: file, Note: c.FormValue("note"), Reason: c.FormValue("reason"),
+		File: file, Note: c.FormValue("note"), Reason: c.FormValue("reason"), OtherClient: otherClient,
 		Actor: actor, IP: c.IP(), UserAgent: c.Get(fiber.HeaderUserAgent),
 	}, access)
 	if err != nil {
 		return err
 	}
 	return c.Status(fiber.StatusCreated).JSON(target)
+}
+
+// formFlag lit une case a cocher dans le corps multipart, jamais dans
+// l'adresse (FormValue y cherche d'abord) : absente ou false, non ; true,
+// oui. Une autre valeur, ou plusieurs, sont refusees : elle commande un
+// effacement, elle ne se devine pas.
+func formFlag(c fiber.Ctx, name string) (bool, error) {
+	invalid := domain.ErrValidation.WithDetails(map[string]any{name: "Valeur attendue : true ou false"})
+	form, err := c.MultipartForm()
+	if err != nil {
+		return false, invalid
+	}
+	values := form.Value[name]
+	if len(values) > 1 {
+		return false, invalid
+	}
+	value := ""
+	if len(values) == 1 {
+		value = strings.TrimSpace(values[0])
+	}
+	switch value {
+	case "", "false":
+		return false, nil
+	case "true":
+		return true, nil
+	}
+	return false, invalid
 }
 
 // Download sert le fichier d'un exemplaire, remplace compris.

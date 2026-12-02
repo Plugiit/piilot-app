@@ -148,9 +148,14 @@ export interface ReplaceValues {
   file: File
   reason: string
   note: string
+  /** L'ancien fichier est la piece d'un autre client : il est efface, sa trace reste. */
+  otherClient: boolean
 }
 
-/** Remplace un exemplaire depose par erreur : l'ancien reste, marque « remplace ». */
+/**
+ * Remplace un exemplaire depose par erreur : l'ancien reste, marque
+ * « remplace », ou efface s'il concerne un autre client.
+ */
 export function useReplaceSignedCopy() {
   const refresh = useRefresh()
 
@@ -159,6 +164,7 @@ export function useReplaceSignedCopy() {
       postFile<SignedCopyTarget>(`/api/v1/admin/signed-copies/${values.id}/replacement`, 'file', values.file, {
         reason: values.reason,
         note: values.note,
+        other_client: values.otherClient ? 'true' : 'false',
       }),
     onSuccess: refresh,
   })

@@ -27,8 +27,9 @@ import type { SignedCopy } from '@/types/api'
 
 /**
  * Les exemplaires signes d'une piece, cote agence : celui en vigueur, puis
- * les fichiers remplaces, gardes avec leur motif. Ce ne sont pas des accuses
- * du client : ni phrase validee, ni adresse IP.
+ * les fichiers remplaces, gardes avec leur motif (ou effaces, s'ils etaient
+ * la piece d'un autre client : la ligne reste, sans fichier). Ce ne sont pas
+ * des accuses du client : ni phrase validee, ni adresse IP.
  *
  * `restricted` : le fichier porte des montants que l'appelant ne voit pas
  * (devis, contrat, cession, avenant sans budgets.read).
@@ -61,16 +62,24 @@ export function SignedCopyList({
             {replaced.map((copy) => (
               <li key={copy.id} className="flex flex-col gap-0.5 rounded-[10px] border border-dashed p-2.5">
                 <span className="[overflow-wrap:anywhere]">
-                  {copy.filename !== '' && `${copy.filename} · `}déposé par {copy.uploader_name} le{' '}
-                  {formatDateTime(copy.uploaded_at)}
+                  {copy.filename !== '' ? `${copy.filename} · déposé` : 'Déposé'} par{' '}
+                  {copy.uploader_name !== '' ? copy.uploader_name : 'un compte supprimé'} le {formatDateTime(copy.uploaded_at)}
                 </span>
                 <span>
                   Remplacé le {copy.replaced_at !== null && formatDateTime(copy.replaced_at)}
                   {copy.replaced_reason !== '' && ` : ${copy.replaced_reason}`}
                 </span>
+                {copy.file_erased_at !== null && (
+                  <span className="flex flex-wrap items-center gap-x-1.5">
+                    <span className="text-foreground font-medium">Fichier effacé : pièce d’un autre client</span>
+                    <code className="font-mono text-[12px]" title={copy.sha256}>
+                      SHA-256 {shortHash(copy.sha256)}…
+                    </code>
+                  </span>
+                )}
                 {/* Remplace, il a pu etre la piece d'un autre client : seul
-                    documents.manage l'ouvre encore. */}
-                {!restricted && canManage && (
+                    documents.manage l'ouvre encore. Efface, il n'existe plus. */}
+                {copy.file_erased_at === null && !restricted && canManage && (
                   <a
                     href={signedCopyFileUrl(copy.id)}
                     className="hover:text-foreground focus-visible:ring-ring self-start rounded underline focus-visible:ring-2 focus-visible:outline-none"
@@ -128,15 +137,20 @@ function CopyCard({ copy, restricted, canManage }: { copy: SignedCopy; restricte
   )
 }
 
-/** Remplacer un fichier errone : un motif, et l'ancien reste au dossier de preuve. */
+/**
+ * Remplacer un fichier errone : un motif, et l'ancien reste au dossier de
+ * preuve, sauf s'il concerne un autre client : il est alors efface, et sa
+ * ligne garde ses dates, son empreinte et le motif.
+ */
 function ReplaceDialog({ copy }: { copy: SignedCopy }) {
   const [open, setOpen] = useState(false)
   const [file, setFile] = useState<File | null>(null)
   const [reason, setReason] = useState('')
   const [note, setNote] = useState(copy.note)
+  const [otherClient, setOtherClient] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const replace = useReplaceSignedCopy()
-  const ids = { file: useId(), reason: useId(), note: useId() }
+  const ids = { file: useId(), reason: useId(), note: useId(), otherClient: useId() }
 
   function submit() {
     const next: Record<string, string> = {}
@@ -146,10 +160,14 @@ function ReplaceDialog({ copy }: { copy: SignedCopy }) {
     if (file === null || Object.keys(next).length > 0) return
 
     replace.mutate(
-      { id: copy.id, file, reason: reason.trim(), note: note.trim() },
+      { id: copy.id, file, reason: reason.trim(), note: note.trim(), otherClient },
       {
         onSuccess: () => {
-          toast.success('Exemplaire remplacé : l’ancien fichier reste au dossier de preuve')
+          toast.success(
+            otherClient
+              ? 'Exemplaire remplacé : l’ancien fichier est effacé, sa trace reste'
+              : 'Exemplaire remplacé : l’ancien fichier reste au dossier de preuve',
+          )
           setOpen(false)
         },
         onError: (error) => {
@@ -178,6 +196,7 @@ function ReplaceDialog({ copy }: { copy: SignedCopy }) {
           setFile(null)
           setReason('')
           setNote(copy.note)
+          setOtherClient(false)
           setErrors({})
         }
       }}
@@ -200,8 +219,9 @@ function ReplaceDialog({ copy }: { copy: SignedCopy }) {
           <DialogHeader>
             <DialogTitle>Remplacer l’exemplaire signé</DialogTitle>
             <DialogDescription>
-              Pour un fichier déposé par erreur. L’ancien reste au dossier de preuve, marqué « remplacé » avec votre motif ;
-              le client ne voit plus que le nouveau. La date de signature, le canal et la décision ne changent pas.
+              Pour un fichier déposé par erreur. L’ancien reste au dossier de preuve, marqué « remplacé » avec votre motif,
+              sauf s’il concerne un autre client ; le client ne voit plus que le nouveau. La date de signature, le canal et la
+              décision ne changent pas.
             </DialogDescription>
           </DialogHeader>
 
@@ -230,6 +250,29 @@ function ReplaceDialog({ copy }: { copy: SignedCopy }) {
             />
             <FieldError id={`${ids.reason}-error`} text={errors.reason} />
           </div>
+          <div className="flex items-start gap-2 rounded-[12px] border p-3">
+            <input
+              id={ids.otherClient}
+              type="checkbox"
+              checked={otherClient}
+              onChange={(event) => {
+                const checked = event.target.checked
+                setOtherClient(checked)
+                // La note de l'ancien depot peut parler de l'autre client :
+                // elle ne passe pas d'office sur le nouveau.
+                if (checked && note === copy.note) setNote('')
+                if (!checked && note === '') setNote(copy.note)
+              }}
+              className="accent-brand mt-0.5 size-4 shrink-0"
+            />
+            <Label htmlFor={ids.otherClient} className="flex-col items-start gap-0.5 leading-snug">
+              <span>Ce fichier concerne un autre client</span>
+              <span className="text-muted-foreground text-[12px] font-normal">
+                L’ancien fichier sera effacé, avec son nom et sa note. Sa trace reste : dates, empreinte et motif. Ne
+                nommez pas l’autre client dans le motif.
+              </span>
+            </Label>
+          </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor={ids.note}>
               Note <span className="text-muted-foreground font-normal">(facultative)</span>
@@ -242,8 +285,8 @@ function ReplaceDialog({ copy }: { copy: SignedCopy }) {
             <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={replace.isPending}>
               Annuler
             </Button>
-            <Button type="submit" disabled={replace.isPending}>
-              {replace.isPending ? 'Remplacement…' : 'Remplacer'}
+            <Button type="submit" variant={otherClient ? 'destructive' : 'default'} disabled={replace.isPending}>
+              {replace.isPending ? 'Remplacement…' : otherClient ? 'Remplacer et effacer l’ancien' : 'Remplacer'}
             </Button>
           </DialogFooter>
         </form>

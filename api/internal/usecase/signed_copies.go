@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -64,6 +65,13 @@ var ErrSignedCopyReplaced = &domain.Error{
 	Message: "Cet exemplaire a déjà été remplacé : remplacez le plus récent",
 }
 
+// ErrSignedCopyErased : le fichier etait la piece d'un autre client et a ete
+// efface au remplacement. La ligne reste, sans fichier a servir.
+var ErrSignedCopyErased = &domain.Error{
+	Status: http.StatusGone, Code: "SIGNED_COPY_ERASED",
+	Message: "Fichier effacé : c'était la pièce d'un autre client",
+}
+
 // ErrSignedCopyRefused : la piece a ete refusee ou retiree. Un exemplaire
 // signe ne la fait pas revivre : il se depose sur la suivante.
 var ErrSignedCopyRefused = &domain.Error{
@@ -103,6 +111,9 @@ type SignedCopy struct {
 	// Remplace depuis, et pourquoi. Nul : exemplaire en vigueur.
 	ReplacedAt     *time.Time `json:"replaced_at"`
 	ReplacedReason string     `json:"replaced_reason"`
+	// Fichier efface au remplacement : c'etait la piece d'un autre client. La
+	// ligne garde ses dates, son empreinte et le motif, sans nom ni note.
+	FileErasedAt *time.Time `json:"file_erased_at"`
 }
 
 // PortalSignedCopy est l'exemplaire en vigueur, tel que le client le voit :
@@ -145,13 +156,15 @@ type SignedCopyService struct {
 	acceptance *AcceptanceService
 	amendments *AmendmentService
 	bus        Bus
+	log        *slog.Logger
 	now        func() time.Time
 }
 
 // NewSignedCopyService construit le service.
-func NewSignedCopyService(pool *pgxpool.Pool, docs *DocumentService, acceptance *AcceptanceService, amendments *AmendmentService, bus Bus) *SignedCopyService {
+func NewSignedCopyService(pool *pgxpool.Pool, docs *DocumentService, acceptance *AcceptanceService, amendments *AmendmentService, bus Bus, log *slog.Logger) *SignedCopyService {
 	return &SignedCopyService{
-		pool: pool, q: db.New(pool), docs: docs, acceptance: acceptance, amendments: amendments, bus: bus, now: time.Now,
+		pool: pool, q: db.New(pool), docs: docs, acceptance: acceptance, amendments: amendments, bus: bus,
+		log: log, now: time.Now,
 	}
 }
 
@@ -861,12 +874,15 @@ func (s *SignedCopyService) signAmendment(ctx context.Context, id uuid.UUID, in 
 
 // ReplaceSignedCopyInput : un fichier depose par erreur, et sa correction.
 type ReplaceSignedCopyInput struct {
-	File      UploadedFile
-	Note      string
-	Reason    string
-	Actor     uuid.UUID
-	IP        string
-	UserAgent string
+	File   UploadedFile
+	Note   string
+	Reason string
+	// Le fichier remplace est la piece d'un autre client : il est efface du
+	// disque, sa ligne reste.
+	OtherClient bool
+	Actor       uuid.UUID
+	IP          string
+	UserAgent   string
 }
 
 // SignedCopyTarget dit a quelle piece appartient un exemplaire : l'ecran sait
@@ -892,6 +908,11 @@ func restrictedCopy(row db.GetSignedCopyRow, access DocumentAccess) bool {
 // motif ; le client ne voit plus que le nouveau. Seuls le fichier et la note
 // changent : la date de signature, le canal et l'issue restent ceux du premier
 // depot.
+//
+// OtherClient : l'ancien fichier etait la piece d'un autre client. Il quitte
+// le disque, avec son nom et sa note ; sa ligne reste, avec ses dates, son
+// empreinte et le motif, marquee « fichier efface », et l'effacement entre au
+// journal.
 func (s *SignedCopyService) Replace(ctx context.Context, id uuid.UUID, in ReplaceSignedCopyInput, access DocumentAccess) (SignedCopyTarget, error) {
 	if err := requireManage(access); err != nil {
 		return SignedCopyTarget{}, err
@@ -927,19 +948,32 @@ func (s *SignedCopyService) Replace(ctx context.Context, id uuid.UUID, in Replac
 	if err != nil {
 		return SignedCopyTarget{}, err
 	}
-	if err := s.replace(ctx, old, in, note, reason, stored); err != nil {
+	erased, err := s.replace(ctx, old, in, note, reason, stored)
+	if err != nil {
 		s.docs.discard(stored.key)
 		return SignedCopyTarget{}, err
+	}
+	// Apres la validation : efface avant, le fichier manquerait a une ligne
+	// restee intacte si elle echouait. Un echec ici le laisse sur le disque,
+	// jamais servi (la ligne le dit efface) ; l'effacement du client le
+	// retire encore.
+	if erased != "" {
+		if err := s.docs.files.Remove(erased); err != nil {
+			s.log.Error("fichier d'un autre client non efface du disque",
+				"signed_copy_id", old.ID, "key", erased, "error", err)
+		}
 	}
 	return SignedCopyTarget{
 		ID: id, DocumentID: old.DocumentID, AcceptanceReportID: old.AcceptanceReportID, AmendmentID: old.AmendmentID,
 	}, nil
 }
 
-func (s *SignedCopyService) replace(ctx context.Context, old db.GetSignedCopyRow, in ReplaceSignedCopyInput, note, reason string, f storedFile) error {
+// replace ecrit le remplacement et rend la cle du fichier a effacer du
+// disque une fois la transaction validee (vide : aucun).
+func (s *SignedCopyService) replace(ctx context.Context, old db.GetSignedCopyRow, in ReplaceSignedCopyInput, note, reason string, f storedFile) (string, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("ouverture de la transaction : %w", err)
+		return "", fmt.Errorf("ouverture de la transaction : %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := s.q.WithTx(tx)
@@ -947,9 +981,9 @@ func (s *SignedCopyService) replace(ctx context.Context, old db.GetSignedCopyRow
 	who, err := q.GetAcknowledgingUser(ctx, in.Actor)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return domain.ErrUnauthorized
+			return "", domain.ErrUnauthorized
 		}
-		return fmt.Errorf("lecture du compte : %w", err)
+		return "", fmt.Errorf("lecture du compte : %w", err)
 	}
 	replaces := old.ID
 	row, err := q.InsertSignedCopy(ctx, db.InsertSignedCopyParams{
@@ -962,28 +996,48 @@ func (s *SignedCopyService) replace(ctx context.Context, old db.GetSignedCopyRow
 	})
 	if err != nil {
 		if isUniqueViolation(err) {
-			return ErrSignedCopyReplaced
+			return "", ErrSignedCopyReplaced
 		}
-		return fmt.Errorf("remplacement de l'exemplaire : %w", err)
+		return "", fmt.Errorf("remplacement de l'exemplaire : %w", err)
 	}
 
-	if err := auditSigned(ctx, q, SignedCopyInput{Actor: in.Actor, IP: in.IP, UserAgent: in.UserAgent},
-		"signed_copy.replaced", "signed_copy", old.ID, map[string]any{
-			"signed_copy_id": row.ID, "replaces_id": old.ID, "reason": reason,
-			"sha256": hex.EncodeToString(f.sha256), "replaced_sha256": hex.EncodeToString(old.Sha256),
+	actor := SignedCopyInput{Actor: in.Actor, IP: in.IP, UserAgent: in.UserAgent}
+	if err := auditSigned(ctx, q, actor, "signed_copy.replaced", "signed_copy", old.ID, map[string]any{
+		"signed_copy_id": row.ID, "replaces_id": old.ID, "reason": reason, "other_client": in.OtherClient,
+		"sha256": hex.EncodeToString(f.sha256), "replaced_sha256": hex.EncodeToString(old.Sha256),
+		"document_version_id": old.DocumentVersionID, "acceptance_report_id": old.AcceptanceReportID,
+		"amendment_id": old.AmendmentID,
+	}); err != nil {
+		return "", err
+	}
+
+	// La piece d'un autre client : la ligne perd son nom et sa note, le
+	// journal garde l'empreinte de ce qui part. Le motif, qui peut nommer
+	// l'autre client, n'est que dans signed_copy.replaced.
+	erased := ""
+	if in.OtherClient {
+		key, err := q.EraseSignedCopyFile(ctx, old.ID)
+		if err != nil {
+			return "", fmt.Errorf("effacement du fichier remplace : %w", err)
+		}
+		if err := auditSigned(ctx, q, actor, "signed_copy.file_erased", "signed_copy", old.ID, map[string]any{
+			"signed_copy_id": old.ID, "replaced_by": row.ID, "cause": "other_client",
+			"sha256": hex.EncodeToString(old.Sha256), "size_bytes": old.SizeBytes,
 			"document_version_id": old.DocumentVersionID, "acceptance_report_id": old.AcceptanceReportID,
 			"amendment_id": old.AmendmentID,
 		}); err != nil {
-		return err
+			return "", err
+		}
+		erased = key
 	}
 
 	if err := tx.Commit(ctx); err != nil {
 		if isUniqueViolation(err) {
-			return ErrSignedCopyReplaced
+			return "", ErrSignedCopyReplaced
 		}
-		return fmt.Errorf("validation de la transaction : %w", err)
+		return "", fmt.Errorf("validation de la transaction : %w", err)
 	}
-	return nil
+	return erased, nil
 }
 
 // Open rend le fichier d'un exemplaire pour l'agence, remplace compris pour
@@ -1003,6 +1057,9 @@ func (s *SignedCopyService) Open(ctx context.Context, id uuid.UUID, access Docum
 	// montants : seul documents.manage l'ouvre encore.
 	if row.Replaced && !access.Evidence {
 		return DocumentFile{}, nil, domain.ErrForbidden
+	}
+	if row.FileErasedAt != nil {
+		return DocumentFile{}, nil, ErrSignedCopyErased
 	}
 	content, err := s.docs.files.Open(row.StorageKey)
 	if err != nil {
@@ -1047,6 +1104,7 @@ func signedCopyOf(r db.ListSignedCopiesRow) SignedCopy {
 		Reason:     decisionReason(r.Input),
 		Complement: r.Decision == nil && r.ReplacesID == nil, UploadedAt: r.CreatedAt, UploaderName: r.UploaderName,
 		ReplacesID: r.ReplacesID, ReplaceReason: r.ReplaceReason, ReplacedAt: r.ReplacedAt,
+		FileErasedAt: r.FileErasedAt,
 	}
 	if r.ReplacedReason != nil {
 		out.ReplacedReason = *r.ReplacedReason

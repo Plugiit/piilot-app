@@ -1032,6 +1032,7 @@ type SignedCopy struct {
 	UploaderName       string     `json:"uploader_name"`
 	ReplacesID         *uuid.UUID `json:"replaces_id"`
 	ReplaceReason      string     `json:"replace_reason"`
+	FileErasedAt       *time.Time `json:"file_erased_at"`
 }
 
 type SiteBackupRun struct {

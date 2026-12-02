@@ -388,6 +388,11 @@ type Querier interface {
 	// Ligne d'historique conservee, sans libelle ni fichier.
 	EraseRedactExportsOfSubject(ctx context.Context, arg EraseRedactExportsOfSubjectParams) (int64, error)
 	EraseScrubReportRecipients(ctx context.Context, email string) (int64, error)
+	// Le fichier remplace etait la piece d'un autre client : la ligne garde ses
+	// dates, ses empreintes et le motif de son remplacement, et perd son nom de
+	// fichier et sa note. La garde ne l'admet qu'une fois, dans la transaction du
+	// remplacement ; le fichier quitte le disque apres sa validation.
+	EraseSignedCopyFile(ctx context.Context, id uuid.UUID) (string, error)
 	// Une page de l'export CSV, par cle : pas d'OFFSET, la page ne bouge pas si
 	// un client est cree pendant l'export. `source_key` est l'identifiant
 	// d'origine que l'import a retenu, s'il y en a un.
@@ -595,8 +600,8 @@ type Querier interface {
 	GetRoleByCode(ctx context.Context, code string) (Role, error)
 	GetSidebarApp(ctx context.Context, id uuid.UUID) (GetSidebarAppRow, error)
 	// Un exemplaire et ce qu'il faut savoir de sa cible pour le servir ou le
-	// remplacer : le type du document (montants caches sans budgets.read), et
-	// s'il a deja ete remplace.
+	// remplacer : le type du document (montants caches sans budgets.read), s'il
+	// a deja ete remplace, et si son fichier a ete efface.
 	GetSignedCopy(ctx context.Context, id uuid.UUID) (GetSignedCopyRow, error)
 	// Sauvegardes et domaines des sites : l'ecran du projet, le point d'appel des
 	// sauvegardes, la tache de fond et le rapport mensuel y lisent.
@@ -882,6 +887,11 @@ type Querier interface {
 	// changement d'heure ou non. Une relance ne suit pas la precedente de moins
 	// de 24 h, meme quand la tache a pris du retard.
 	ListDueAcceptanceReports(ctx context.Context, now time.Time) ([]uuid.UUID, error)
+	// Les fichiers d'un autre client effaces au remplacement : la purge
+	// quotidienne les retire encore du disque, sans effet s'ils sont partis. Un
+	// echec du disque, ou un arret entre la validation du remplacement et
+	// l'effacement, les y aurait laisses.
+	ListErasedSignedCopyKeys(ctx context.Context) ([]string, error)
 	ListEvidenceAcceptanceReminders(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceAcceptanceRemindersRow, error)
 	// Dossier de preuve.
 	ListEvidenceAcceptanceReports(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceAcceptanceReportsRow, error)
@@ -889,7 +899,8 @@ type Querier interface {
 	ListEvidenceAcknowledgements(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceAcknowledgementsRow, error)
 	// Les avenants emis d'un projet, pour le dossier de preuve.
 	ListEvidenceAmendments(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceAmendmentsRow, error)
-	// Dossier de preuve : tous les exemplaires d'un projet, remplaces compris.
+	// Dossier de preuve : tous les exemplaires d'un projet, remplaces compris
+	// (un fichier efface y reste comme ligne, sans fichier).
 	ListEvidenceSignedCopies(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceSignedCopiesRow, error)
 	// Toutes les derogations d'un projet, pour le dossier de preuve.
 	ListEvidenceStageOverrides(ctx context.Context, projectID uuid.UUID) ([]ListEvidenceStageOverridesRow, error)
@@ -1716,14 +1727,17 @@ type Querier interface {
 	// Client : la fiche.
 	RgpdClientRecord(ctx context.Context, arg RgpdClientRecordParams) ([]RgpdClientRecordRow, error)
 	// Effacement : les fichiers des exemplaires remplaces, que l'export ne
-	// contient pas (RgpdClientFiles) mais que l'effacement retire aussi.
+	// contient pas (RgpdClientFiles) mais que l'effacement retire aussi. Un
+	// fichier deja efface y reste : le retirer encore est sans effet, et
+	// rattrape un effacement du disque qui aurait echoue.
 	RgpdClientReplacedSignedCopyKeys(ctx context.Context, clientID uuid.UUID) ([]string, error)
 	// Client : les rapports mensuels de ses projets.
 	RgpdClientReports(ctx context.Context, arg RgpdClientReportsParams) ([]RgpdClientReportsRow, error)
 	// Client : les exemplaires signes deposes sur ses projets, empreintes
 	// comprises, sans l'identite du salarie qui les a deposes ni le motif d'un
 	// remplacement (il peut nommer un autre client). Un exemplaire remplace a pu
-	// etre le fichier d'un autre client : il se reduit a ce qui le situe.
+	// etre le fichier d'un autre client : il se reduit a ce qui le situe, et dit
+	// si ce fichier a ete efface pour cette raison.
 	RgpdClientSignedCopies(ctx context.Context, arg RgpdClientSignedCopiesParams) ([]RgpdClientSignedCopiesRow, error)
 	// Client : les passages d'etape de ses projets faits malgre un manque.
 	RgpdClientStageOverrides(ctx context.Context, arg RgpdClientStageOverridesParams) ([]RgpdClientStageOverridesRow, error)

@@ -52,6 +52,11 @@ CREATE TABLE signed_copies (
     -- et la chaine est lineaire (une ligne n'est remplacee qu'une fois).
     replaces_id          uuid UNIQUE REFERENCES signed_copies (id),
     replace_reason       text NOT NULL DEFAULT '',
+    -- Le fichier remplace etait la piece d'un autre client : au remplacement,
+    -- l'admin l'efface. La ligne reste (dates, empreintes, motif porte par la
+    -- ligne qui la remplace) ; le fichier quitte le disque, et son nom et la
+    -- note partent avec lui. Nul : le fichier est la.
+    file_erased_at       timestamptz,
 
     CONSTRAINT signed_copies_owner
         CHECK (num_nonnulls(document_version_id, acceptance_report_id, amendment_id) = 1),
@@ -71,7 +76,8 @@ CREATE TABLE signed_copies (
     CONSTRAINT signed_copies_size_check CHECK (size_bytes > 0),
     CONSTRAINT signed_copies_sha256_check CHECK (octet_length(sha256) = 32),
     CONSTRAINT signed_copies_original_check CHECK (octet_length(original_sha256) = 32),
-    CONSTRAINT signed_copies_filename_check CHECK (btrim(filename) <> '')
+    CONSTRAINT signed_copies_filename_check CHECK (btrim(filename) <> '' OR file_erased_at IS NOT NULL),
+    CONSTRAINT signed_copies_erased_check CHECK (file_erased_at IS NULL OR (filename = '' AND note = ''))
 );
 
 -- Un seul premier depot par cible ; les suivants la remplacent.
@@ -89,9 +95,15 @@ CREATE INDEX signed_copies_report_idx
 CREATE INDEX signed_copies_amendment_idx
     ON signed_copies (amendment_id, created_at) WHERE amendment_id IS NOT NULL;
 CREATE INDEX signed_copies_project_idx ON signed_copies (project_id, created_at);
+-- La purge quotidienne repasse sur les fichiers effaces.
+CREATE INDEX signed_copies_erased_idx ON signed_copies (file_erased_at) WHERE file_erased_at IS NOT NULL;
 
 -- En ajout seul, avec la garde des accuses : seule la cle vers le compte de
 -- l'admin se remet a nul quand il disparait. L'effacement RGPD le declare.
+--
+-- Une exception, le fichier d'un autre client : il s'efface au remplacement
+-- (la ligne qui le remplace est de cette transaction), une seule fois, et
+-- seuls son nom et la note partent avec lui.
 CREATE FUNCTION signed_copies_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF current_setting('piilot.evidence_purge', true) = 'on' THEN
@@ -101,13 +113,29 @@ BEGIN
     IF TG_OP = 'UPDATE'
        AND ROW(NEW.id, NEW.created_at, NEW.project_id, NEW.document_version_id, NEW.acceptance_report_id,
                NEW.amendment_id, NEW.original_sha256, NEW.decision, NEW.input, NEW.signed_on, NEW.channel,
-               NEW.note, NEW.filename, NEW.content_type, NEW.size_bytes, NEW.storage_key, NEW.sha256,
+               NEW.content_type, NEW.size_bytes, NEW.storage_key, NEW.sha256, NEW.uploaded_by,
                NEW.uploader_email, NEW.uploader_name, NEW.replaces_id, NEW.replace_reason)
            IS NOT DISTINCT FROM
            ROW(OLD.id, OLD.created_at, OLD.project_id, OLD.document_version_id, OLD.acceptance_report_id,
                OLD.amendment_id, OLD.original_sha256, OLD.decision, OLD.input, OLD.signed_on, OLD.channel,
-               OLD.note, OLD.filename, OLD.content_type, OLD.size_bytes, OLD.storage_key, OLD.sha256,
+               OLD.content_type, OLD.size_bytes, OLD.storage_key, OLD.sha256, OLD.uploaded_by,
                OLD.uploader_email, OLD.uploader_name, OLD.replaces_id, OLD.replace_reason)
+       AND OLD.file_erased_at IS NULL AND NEW.file_erased_at = now()
+       AND NEW.filename = '' AND NEW.note = ''
+       AND EXISTS (SELECT 1 FROM signed_copies n WHERE n.replaces_id = OLD.id AND n.created_at = now()) THEN
+        RETURN NEW;
+    END IF;
+
+    IF TG_OP = 'UPDATE'
+       AND ROW(NEW.id, NEW.created_at, NEW.project_id, NEW.document_version_id, NEW.acceptance_report_id,
+               NEW.amendment_id, NEW.original_sha256, NEW.decision, NEW.input, NEW.signed_on, NEW.channel,
+               NEW.note, NEW.filename, NEW.content_type, NEW.size_bytes, NEW.storage_key, NEW.sha256,
+               NEW.uploader_email, NEW.uploader_name, NEW.replaces_id, NEW.replace_reason, NEW.file_erased_at)
+           IS NOT DISTINCT FROM
+           ROW(OLD.id, OLD.created_at, OLD.project_id, OLD.document_version_id, OLD.acceptance_report_id,
+               OLD.amendment_id, OLD.original_sha256, OLD.decision, OLD.input, OLD.signed_on, OLD.channel,
+               OLD.note, OLD.filename, OLD.content_type, OLD.size_bytes, OLD.storage_key, OLD.sha256,
+               OLD.uploader_email, OLD.uploader_name, OLD.replaces_id, OLD.replace_reason, OLD.file_erased_at)
        AND (NEW.uploaded_by IS NULL OR NEW.uploaded_by = OLD.uploaded_by) THEN
         RETURN NEW;
     END IF;
@@ -129,6 +157,12 @@ CREATE FUNCTION signed_copies_check() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     prev signed_copies;
 BEGIN
+    -- Un fichier ne s'efface qu'au remplacement de sa ligne, jamais a
+    -- l'insertion.
+    IF NEW.file_erased_at IS NOT NULL THEN
+        RAISE EXCEPTION 'un exemplaire signe ne se depose pas deja efface';
+    END IF;
+
     IF NEW.replaces_id IS NOT NULL THEN
         SELECT * INTO prev FROM signed_copies WHERE id = NEW.replaces_id;
         IF NOT FOUND

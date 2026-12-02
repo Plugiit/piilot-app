@@ -5052,7 +5052,7 @@ export interface paths {
         put?: never;
         /**
          * Remplacer un exemplaire signe
-         * @description Pour un fichier depose par erreur. L'ancien reste en base, au dossier de preuve et a l'ecran de l'agence, marque remplace avec le motif ; le client ne voit plus que le nouveau. Seuls le fichier et la note changent : la date de signature, le canal et l'issue restent ceux du premier depot. Exige documents.manage.
+         * @description Pour un fichier depose par erreur. L'ancien reste en base, au dossier de preuve et a l'ecran de l'agence, marque remplace avec le motif ; le client ne voit plus que le nouveau. Seuls le fichier et la note changent : la date de signature, le canal et l'issue restent ceux du premier depot. Avec other_client, l'ancien fichier etait la piece d'un autre client : il est efface du disque apres la validation, avec son nom et sa note ; sa ligne reste (dates, empreinte, motif), marquee file_erased_at, et l'effacement entre au journal (signed_copy.file_erased). Exige documents.manage.
          */
         post: operations["replaceSignedCopy"];
         delete?: never;
@@ -5073,7 +5073,7 @@ export interface paths {
         };
         /**
          * Telecharger un exemplaire signe
-         * @description Exemplaire en vigueur avec les droits de l'original : l'exemplaire d'un devis, d'un contrat, d'une cession ou d'un avenant demande budgets.read. Un exemplaire remplacé, qui a pu être la pièce d'un autre client, demande en plus documents.manage. Exige documents.read.
+         * @description Exemplaire en vigueur avec les droits de l'original : l'exemplaire d'un devis, d'un contrat, d'une cession ou d'un avenant demande budgets.read. Un exemplaire remplacé, qui a pu être la pièce d'un autre client, demande en plus documents.manage. Un fichier efface parce qu'il etait la piece d'un autre client ne se sert plus (410). Exige documents.read.
          */
         get: operations["downloadSignedCopy"];
         put?: never;
@@ -9689,6 +9689,11 @@ export interface components {
             replaced_reason: string;
             /** @description Motif d'un refus de PV, saisi d'apres l'exemplaire ; vide sinon. */
             reason: string;
+            /**
+             * Format: date-time
+             * @description Fichier efface au remplacement : c'etait la piece d'un autre client. La ligne garde ses dates, son empreinte et le motif, sans nom de fichier ni note. Nul : le fichier est la.
+             */
+            file_erased_at: string | null;
         };
         /** @description L'exemplaire signe en vigueur, tel que le client le voit. */
         PortalSignedCopy: {
@@ -18958,6 +18963,11 @@ export interface operations {
                     reason: string;
                     /** @description Note facultative du nouvel exemplaire. */
                     note?: string;
+                    /**
+                     * @description true : l'ancien fichier concerne un autre client et sera efface. Absent ou false : il reste. Toute autre valeur est refusee (422).
+                     * @default false
+                     */
+                    other_client?: boolean;
                 };
             };
         };
@@ -19010,6 +19020,15 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            /** @description SIGNED_COPY_ERASED : le fichier etait la piece d'un autre client et a ete efface au remplacement */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     downloadPortalSignedCopy: {

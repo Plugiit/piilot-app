@@ -176,8 +176,11 @@ type evidenceSignedCopy struct {
 	UploaderName   string          `json:"uploader_name"`
 	ReplacesID     *uuid.UUID      `json:"replaces_id"`
 	ReplaceReason  string          `json:"replace_reason"`
-	Verified       bool            `json:"verified"`
-	Missing        bool            `json:"missing,omitempty"`
+	// Piece d'un autre client, effacee au remplacement : la ligne reste, sans
+	// fichier, ni nom, ni note.
+	FileErasedAt *time.Time `json:"file_erased_at"`
+	Verified     bool       `json:"verified"`
+	Missing      bool       `json:"missing,omitempty"`
 }
 
 type evidenceReminder struct {
@@ -245,6 +248,9 @@ compte connecté.
   chacun l'empreinte de l'original qu'il signe, la date de signature, le
   canal de réception, qui l'a déposé et, pour un remplacement, le motif. Ce
   ne sont pas des accusés du client : ils n'en portent ni la phrase ni l'IP.
+  Un fichier remplacé parce qu'il était la pièce d'un autre client a été
+  effacé : le manifeste garde sa ligne (file_erased_at), avec son empreinte
+  et ses dates, sans fichier ; le motif est sur la ligne qui le remplace.
 
 Vérifier un fichier : son empreinte SHA-256 doit être celle du manifeste et de
 l'accusé. Par exemple, sous macOS ou Linux :
@@ -359,8 +365,13 @@ func (s *DocumentService) WriteEvidence(w io.Writer, ev ProjectEvidence) error {
 			Input: json.RawMessage(c.Input), SignedOn: c.SignedOn.Format(dateLayout), Channel: c.Channel, Note: c.Note,
 			Filename: c.Filename, SizeBytes: c.SizeBytes, Sha256: hex.EncodeToString(c.Sha256),
 			UploaderEmail: c.UploaderEmail, UploaderName: c.UploaderName, ReplacesID: c.ReplacesID, ReplaceReason: c.ReplaceReason,
-			Path: fmt.Sprintf("exemplaires-signes/%s-%s", c.ID.String()[:8], c.Filename),
+			FileErasedAt: c.FileErasedAt,
 		}
+		if c.FileErasedAt != nil {
+			signed = append(signed, entry)
+			continue
+		}
+		entry.Path = fmt.Sprintf("exemplaires-signes/%s-%s", c.ID.String()[:8], c.Filename)
 		verified, err := s.copyEvidenceFile(zw, entry.Path, c.StorageKey, c.Sha256, c.CreatedAt)
 		if err != nil {
 			if !errors.Is(err, errEvidenceMissing) {

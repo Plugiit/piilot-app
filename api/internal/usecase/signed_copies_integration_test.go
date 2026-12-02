@@ -7,11 +7,15 @@
 package usecase_test
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -33,11 +37,15 @@ type signedEnv struct {
 	acceptance *usecase.AcceptanceService
 	amendments *usecase.AmendmentService
 	files      storage.Store
+	// Racine du stockage : un test y repose un fichier que le disque aurait
+	// garde.
+	dir string
 }
 
 func newSignedEnv(t *testing.T, pool *pgxpool.Pool) signedEnv {
 	t.Helper()
-	files, err := storage.NewLocal(t.TempDir())
+	dir := t.TempDir()
+	files, err := storage.NewLocal(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,8 +55,8 @@ func newSignedEnv(t *testing.T, pool *pgxpool.Pool) signedEnv {
 	acceptance.SetMail("https://portail.piilot.test", true)
 	amendments := newAmendments(pool)
 	return signedEnv{
-		sc:   usecase.NewSignedCopyService(pool, docs, acceptance, amendments, nil),
-		docs: docs, acceptance: acceptance, amendments: amendments, files: files,
+		sc:   usecase.NewSignedCopyService(pool, docs, acceptance, amendments, nil, slog.New(slog.NewTextHandler(io.Discard, nil))),
+		docs: docs, acceptance: acceptance, amendments: amendments, files: files, dir: dir,
 	}
 }
 
@@ -817,5 +825,245 @@ func TestLaPurgeRetireLIdentiteDuDeposantDUnExemplaireAncien(t *testing.T) {
 	}
 	if email != "" || name != "" || by != nil || len(sha) != 32 {
 		t.Fatalf("apres la purge : %q %q %v, empreinte %d octets", email, name, by, len(sha))
+	}
+}
+
+func TestUnFichierRemplaceDUnAutreClientEstEffaceEtSaTraceReste(t *testing.T) {
+	_, pool := newService(t)
+	ctx := context.Background()
+	env := newSignedEnv(t, pool)
+	admin, _ := createUser(t, pool, "admin")
+	a := newPortalClient(t, pool)
+	purgeEvidence(t, pool, a.projectID)
+
+	// Le devis signe d'un autre client, depose par erreur sur le projet de a.
+	wrong := signedBy(admin, today(), "devis signe par un autre client")
+	wrong.Note = "Reçu de l'autre client par e-mail"
+	doc, err := env.sc.CreateSigned(ctx, usecase.CreateSignedDocumentInput{
+		ProjectID: a.projectID, Kind: "devis", Title: "Devis 2026-031",
+		Original: upload("devis.pdf", pdf("devis original")), Signed: wrong,
+	}, agency)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := doc.Versions[0].SignedCopies[0]
+	var key string
+	if err := pool.QueryRow(ctx, `SELECT storage_key FROM signed_copies WHERE id = $1`, first.ID).Scan(&key); err != nil {
+		t.Fatal(err)
+	}
+	replace := func(id uuid.UUID, otherClient bool, access usecase.DocumentAccess) error {
+		_, err := env.sc.Replace(ctx, id, usecase.ReplaceSignedCopyInput{
+			File: upload("devis-signe.pdf", pdf("devis signe par a")), Reason: "Devis d'un autre client déposé par erreur",
+			OtherClient: otherClient, Actor: admin, IP: "198.51.100.7", UserAgent: "test",
+		}, access)
+		return err
+	}
+
+	// L'equipe n'efface rien.
+	if err := replace(first.ID, true, team); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("effacement par l'equipe : %v", err)
+	}
+	if f, err := env.files.Open(key); err != nil {
+		t.Fatalf("le fichier reste apres un refus : %v", err)
+	} else {
+		_ = f.Close()
+	}
+
+	if err := replace(first.ID, true, agency); err != nil {
+		t.Fatalf("remplacement d'une piece d'un autre client : %v", err)
+	}
+
+	// Le fichier a quitte le disque ; plus personne ne le sert.
+	if f, err := env.files.Open(key); err == nil {
+		_ = f.Close()
+		t.Fatal("le fichier de l'autre client reste sur le disque")
+	}
+	if _, _, err := env.sc.Open(ctx, first.ID, agency); !errors.Is(err, usecase.ErrSignedCopyErased) {
+		t.Fatalf("fichier efface servi a l'agence : %v", err)
+	}
+	if _, _, err := env.sc.PortalOpen(ctx, a.userID, first.ID); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("fichier efface servi au client : %v", err)
+	}
+
+	// La ligne reste : dates, empreinte, motif ; ni nom ni note.
+	detail, err := env.docs.Get(ctx, doc.ID, agency)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copies := detail.Versions[0].SignedCopies
+	if len(copies) != 2 {
+		t.Fatalf("%d exemplaire(s)", len(copies))
+	}
+	gone, current := copies[0], copies[1]
+	if gone.ID != first.ID || gone.FileErasedAt == nil || gone.Filename != "" || gone.Note != "" ||
+		gone.Sha256 != first.Sha256 || gone.SignedOn != first.SignedOn || !gone.UploadedAt.Equal(first.UploadedAt) ||
+		gone.ReplacedAt == nil || gone.ReplacedReason != "Devis d'un autre client déposé par erreur" {
+		t.Fatalf("trace du fichier efface : %+v", gone)
+	}
+	if !gone.FileErasedAt.Equal(*gone.ReplacedAt) {
+		t.Fatalf("efface au remplacement : %v, remplace %v", gone.FileErasedAt, gone.ReplacedAt)
+	}
+	if current.FileErasedAt != nil || current.Filename != "devis-signe.pdf" || current.ReplacesID == nil {
+		t.Fatalf("exemplaire en vigueur : %+v", current)
+	}
+	if detail.Versions[0].AcceptedAt == nil {
+		t.Fatal("l'effacement ne change pas la decision")
+	}
+
+	// Le journal garde l'effacement, avec l'empreinte de ce qui part.
+	if n := countRows(t, pool,
+		`SELECT count(*) FROM audit_log WHERE action = 'signed_copy.file_erased' AND target_id = $1
+		   AND actor_id = $2 AND details->>'sha256' = $3 AND details->>'cause' = 'other_client'
+		   AND details->>'replaced_by' = $4 AND NOT details ? 'reason'`,
+		first.ID.String(), admin, first.Sha256, current.ID.String()); n != 1 {
+		t.Fatalf("%d effacement(s) au journal", n)
+	}
+	if n := countRows(t, pool,
+		`SELECT count(*) FROM audit_log WHERE action = 'signed_copy.replaced' AND target_id = $1 AND details->>'other_client' = 'true'`,
+		first.ID.String()); n != 1 {
+		t.Fatalf("%d remplacement(s) au journal", n)
+	}
+
+	// Le dossier de preuve garde la ligne, sans le fichier.
+	ev, err := env.docs.Evidence(ctx, a.projectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := env.docs.WriteEvidence(&buf, ev); err != nil {
+		t.Fatal(err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest struct {
+		SignedCopies []map[string]any `json:"signed_copies"`
+	}
+	files := map[string]bool{}
+	for _, f := range zr.File {
+		files[f.Name] = true
+		if f.Name == "MANIFEST.json" {
+			rc, err := f.Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := json.NewDecoder(rc).Decode(&manifest); err != nil {
+				t.Fatal(err)
+			}
+			_ = rc.Close()
+		}
+	}
+	for name := range files {
+		if bytes.HasPrefix([]byte(name), []byte("exemplaires-signes/"+first.ID.String()[:8])) {
+			t.Errorf("le dossier de preuve sert le fichier efface : %s", name)
+		}
+	}
+	if len(manifest.SignedCopies) != 2 {
+		t.Fatalf("manifeste : %d exemplaire(s)", len(manifest.SignedCopies))
+	}
+	for _, c := range manifest.SignedCopies {
+		switch c["id"] {
+		case first.ID.String():
+			if c["file_erased_at"] == nil || c["path"] != "" || c["filename"] != "" || c["sha256"] != first.Sha256 || c["verified"] != false {
+				t.Errorf("manifeste, fichier efface : %v", c)
+			}
+		case current.ID.String():
+			if c["file_erased_at"] != nil || c["verified"] != true || !files[c["path"].(string)] {
+				t.Errorf("manifeste, exemplaire en vigueur : %v", c)
+			}
+		}
+	}
+
+	// L'export RGPD le signale, sans le servir.
+	q := db.New(pool)
+	rows, err := q.RgpdClientSignedCopies(ctx, db.RgpdClientSignedCopiesParams{Subject: a.clientID, After: uuid.Nil, PageSize: 100})
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("export des exemplaires : %d ligne(s), %v", len(rows), err)
+	}
+	for _, r := range rows {
+		var data map[string]any
+		if err := json.Unmarshal(r.Data, &data); err != nil {
+			t.Fatal(err)
+		}
+		if r.ID == first.ID && (data["replaced"] != true || data["file_erased_at"] == nil) {
+			t.Errorf("export du fichier efface : %v", data)
+		}
+	}
+	exported, err := q.RgpdClientFiles(ctx, db.RgpdClientFilesParams{Subject: a.clientID, After: uuid.Nil, PageSize: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range exported {
+		if f.ID == first.ID {
+			t.Fatal("l'export RGPD sert le fichier efface")
+		}
+	}
+
+	// Un fichier que le disque aurait garde (echec, arret avant l'effacement) :
+	// la purge quotidienne le retire.
+	if err := os.WriteFile(filepath.Join(env.dir, key), pdf("reste"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.docs.PurgeEvidence(ctx); err != nil {
+		t.Fatalf("purge : %v", err)
+	}
+	if f, err := env.files.Open(key); err == nil {
+		_ = f.Close()
+		t.Fatal("la purge laisse le fichier efface sur le disque")
+	}
+
+	// La garde : on n'efface qu'au remplacement, une fois, et rien ne revient.
+	erase := `UPDATE signed_copies SET file_erased_at = now(), filename = '', note = '' WHERE id = $1`
+	if _, err := pool.Exec(ctx, erase, current.ID); err == nil {
+		t.Fatal("effacement d'un exemplaire en vigueur")
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO signed_copies (
+		    project_id, document_version_id, original_sha256, signed_on, channel, filename, content_type,
+		    size_bytes, storage_key, sha256, uploader_email, uploader_name, file_erased_at)
+		SELECT project_id, document_version_id, original_sha256, signed_on, channel, '', content_type,
+		       size_bytes, 'cle-inedite', sha256, uploader_email, uploader_name, now()
+		FROM signed_copies WHERE id = $1`, first.ID); err == nil {
+		t.Fatal("un exemplaire depose deja efface")
+	}
+	if _, err := pool.Exec(ctx, `UPDATE signed_copies SET file_erased_at = NULL, filename = 'devis.pdf' WHERE id = $1`, first.ID); err == nil {
+		t.Fatal("un fichier efface revient")
+	}
+	if err := replace(current.ID, false, agency); err != nil {
+		t.Fatalf("remplacement ordinaire : %v", err)
+	}
+	if _, f, err := env.sc.Open(ctx, current.ID, agency); err != nil {
+		t.Fatalf("un remplacement ordinaire garde le fichier : %v", err)
+	} else {
+		_ = f.Close()
+	}
+	if _, err := pool.Exec(ctx, erase, current.ID); err == nil {
+		t.Fatal("effacement apres coup, hors du remplacement")
+	}
+
+	// L'effacement du client passe sur le fichier deja parti.
+	erasures := usecase.NewRgpdErasureService(pool, env.files, usecase.NewDiscordService(pool, []byte("test-secret-test-secret-test-secret")), time.Hour, 0, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	erasures.SetEvidenceRetention(evidenceRetention)
+	item, err := erasures.RequestOverridingEvidence(ctx, &admin, usecase.RgpdSubjectClient, a.clientID, "Demande écrite du client, litige clos")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE rgpd_erasures SET scheduled_for = now() - interval '1 minute' WHERE id = $1`, item.ID); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 20; i++ {
+		worked, err := erasures.Execute(ctx)
+		if err != nil {
+			t.Fatalf("effacement : %v", err)
+		}
+		if !worked {
+			break
+		}
+	}
+	if n := countRows(t, pool, `SELECT count(*) FROM signed_copies WHERE project_id = $1`, a.projectID); n != 0 {
+		t.Fatalf("%d exemplaire(s) restant(s)", n)
+	}
+	if n := countRows(t, pool, `SELECT count(*) FROM rgpd_erasures WHERE id = $1 AND status = 'done'`, item.ID); n != 1 {
+		t.Fatal("l'effacement du client n'a pas abouti")
 	}
 }

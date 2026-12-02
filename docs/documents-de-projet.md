@@ -659,7 +659,10 @@ CREATE TABLE signed_copies (
     uploader_name        text NOT NULL,
     -- Remplacement d'un fichier errone, chaine lineaire.
     replaces_id          uuid UNIQUE REFERENCES signed_copies (id),
-    replace_reason       text NOT NULL DEFAULT ''               -- 10 caracteres au moins
+    replace_reason       text NOT NULL DEFAULT '',              -- 10 caracteres au moins
+    -- Piece d'un autre client, effacee au remplacement : la ligne reste, sans
+    -- fichier, nom ni note.
+    file_erased_at       timestamptz
 );
 -- Un seul premier depot par cible : signed_copies_{version,report,amendment}_unique.
 ```
@@ -715,6 +718,21 @@ CREATE TABLE signed_copies (
   et l'issue restent ceux du premier dépôt. Le client ne voit plus que le
   nouveau : l'ancien a pu être le fichier d'un autre client. Pour la même
   raison, le fichier remplacé ne s'ouvre plus qu'avec `documents.manage`.
+- **Fichier d'un autre client** (décision 16) : au remplacement, l'admin peut
+  cocher « ce fichier concerne un autre client ». Le fichier remplacé quitte
+  alors le disque, après la validation de la transaction, et son nom et la
+  note partent avec lui. Sa ligne reste, avec ses dates, son empreinte et le
+  motif (porté par la ligne qui la remplace), marquée « fichier effacé : pièce
+  d'un autre client » (`file_erased_at`) ; `signed_copy.file_erased` entre au
+  journal, avec l'empreinte et l'IP de l'admin. La garde n'admet l'effacement
+  qu'une fois, dans la transaction du remplacement : il ne se fait pas après
+  coup, et rien ne revient. Le téléchargement rend 410 `SIGNED_COPY_ERASED`,
+  le dossier de preuve garde la ligne sans le fichier, l'export RGPD la
+  signale. Si le disque refuse l'effacement, ou si le serveur s'arrête
+  entre la validation et l'effacement, le fichier n'est plus jamais servi,
+  et la purge quotidienne le retire encore (`ListErasedSignedCopyKeys`).
+  L'écran demande de ne pas nommer l'autre client dans le motif, qui reste
+  au dossier de ce client ; le journal de l'effacement ne le recopie pas.
 - **Lecture** : les droits de l'original. L'exemplaire d'un devis, d'un
   contrat, d'une cession ou d'un avenant demande `budgets.read` ; celui d'un
   cahier des charges, d'un DPA ou d'un PV, `documents.read`. Sans
@@ -731,7 +749,8 @@ CREATE TABLE signed_copies (
   la cloche dit « exemplaire signé hors plateforme ». Un complément ou un
   remplacement ne notifie pas.
 - **En ajout seul**, avec la garde des accusés : seule la clé vers le compte
-  de l'admin se remet à nul quand il disparaît. L'effacement RGPD le déclare
+  de l'admin se remet à nul quand il disparaît, et le fichier d'un autre
+  client s'efface au remplacement (ci-dessus). L'effacement RGPD le déclare
   (`piilot.evidence_purge`).
 
 ---
@@ -887,7 +906,7 @@ l'écran n'en montre qu'une partie.
 |---|---|---|---|
 | **Onglet Documents du projet** `/pm/projets/$id/documents` | `GET /admin/projects/:id/documents?page=` | `documents.read` | Étape : manques pour `production` et pour `livre` (fonction SQL), état de `personal_data`, dérogations passées. Documents paginés, avec la version courante et ses accusés. 20 derniers PV, 20 derniers avenants (montant retiré sans `budgets.read`) |
 | | `POST /admin/projects/:id/documents` (multipart) | `documents.write` (+ `budgets.read` pour un type commercial) | Crée le document et son premier brouillon |
-| | `GET /admin/projects/:id/documents/evidence` | `documents.manage` | Dossier de preuve en zip, écrit en flux (`archive/zip`) : PDF publiés, accusés, contenus de PV et d'avenants, relances, dérogations, plus un `MANIFEST.json` des empreintes. Inscrit au journal |
+| | `GET /admin/projects/:id/documents/evidence` | `documents.manage` | Dossier de preuve en zip, écrit en flux (`archive/zip`) : PDF publiés, accusés, contenus de PV et d'avenants, relances, dérogations, exemplaires signés (un fichier effacé, pièce d'un autre client, n'y figure que par sa ligne), plus un `MANIFEST.json` des empreintes. Inscrit au journal |
 | **Panneau d'un document** (`?document=` dans l'URL de l'onglet) | `GET /admin/documents/:id` | `documents.read` | Document, versions (50 dernières), accusés par version (IP et agent pour l'admin seulement) |
 | | `PATCH /admin/documents/:id` | `documents.write` | Titre ; `expects` tant que rien n'est publié |
 | | `DELETE /admin/documents/:id` | `documents.write` | Seulement sans version publiée |
@@ -916,8 +935,8 @@ l'écran n'en montre qu'une partie.
 | | `POST /admin/document-versions/:id/signed-copy` (multipart) | `documents.manage` (+ `budgets.read` si commercial) | Brouillon publié et accepté, version en attente acceptée, ou complément |
 | | `POST /admin/acceptance-reports/:id/signed-copy` (multipart + `outcome`, `reservations` en JSON, `reason`) | `documents.manage` | PV émis et décidé, décidé, ou complément |
 | | `POST /admin/amendments/:id/signed-copy` (multipart) | `documents.manage` + `budgets.read` | Avenant émis et accepté, accepté, ou complément |
-| | `POST /admin/signed-copies/:id/replacement` (multipart + `reason`) | `documents.manage` | Remplace un fichier erroné ; 409 `SIGNED_COPY_REPLACED` sur un exemplaire déjà remplacé |
-| | `GET /admin/signed-copies/:id/file` | `documents.read` (+ `budgets.read` si commercial ou avenant) | Le PDF, remplacés compris |
+| | `POST /admin/signed-copies/:id/replacement` (multipart + `reason`, `other_client`) | `documents.manage` | Remplace un fichier erroné ; avec `other_client=true`, efface l'ancien (pièce d'un autre client) ; 409 `SIGNED_COPY_REPLACED` sur un exemplaire déjà remplacé |
+| | `GET /admin/signed-copies/:id/file` | `documents.read` (+ `budgets.read` si commercial ou avenant ; `documents.manage` si remplacé) | Le PDF, remplacés compris ; 410 `SIGNED_COPY_ERASED` pour un fichier effacé |
 | **Paramètres > Documents** `/parametres/documents` | `GET`, `PUT /admin/documents/settings` (montée avant `/:id`) | `documents.manage` | Relances, délai de recette tacite, garantie. Le serveur refuse une relance à moins de 2 jours de l'échéance |
 
 ### Portail client
@@ -983,7 +1002,7 @@ Aucun e-mail ne part pendant une requête HTTP : tout passe par
 | `PUT /admin/documents/settings` | `settings.documents_updated` |
 | (tâches de fond) | `acceptance.tacit`, `evidence.purged` |
 | `GET /client/signed-copies/:id/file` (1.7.2) | `portal.signed_copy_downloaded` |
-| (service, dans la transaction du dépôt, 1.7.2) | `document.signed_copy_added`, `acceptance.signed_copy_added`, `amendment.signed_copy_added`, `signed_copy.replaced` |
+| (service, dans la transaction du dépôt, 1.7.2) | `document.signed_copy_added`, `acceptance.signed_copy_added`, `amendment.signed_copy_added`, `signed_copy.replaced`, `signed_copy.file_erased` |
 
 Le téléchargement d'un document par le client avant son acceptation est
 ainsi tracé, sans être exigé.
@@ -1011,9 +1030,10 @@ clos, avenant émis, reçu de réponse à un avenant.
   (contenu, décision, réserves, relances), avenants, dérogations, et
   exemplaires signés (1.7.2) : le fichier de chacun en vigueur ; pour un
   exemplaire remplacé, qui a pu être celui d'un autre client, une ligne
-  réduite à ce qui le situe (pièce, date de signature, canal), sans fichier.
-  Ni l'identité du salarié qui a déposé ni le motif d'un remplacement n'y
-  figurent.
+  réduite à ce qui le situe (pièce, date de signature, canal), sans fichier,
+  qui dit si ce fichier a été effacé comme pièce d'un autre client
+  (`file_erased_at`). Ni l'identité du salarié qui a déposé ni le motif d'un
+  remplacement n'y figurent.
 - Sujet compte : les accusés qu'il a donnés et les réserves qu'il a écrites.
 
 **Conservation probatoire** (décisions 1 et 2). Une preuve est conservée
@@ -1221,6 +1241,7 @@ Tranchées par Maxence le 27 novembre 2026.
 | 13 | Une pièce déjà acceptée sur le portail, ou un PV réputé accepté, reçoit-elle un exemplaire ? (1.7.2) | Oui, en complément, sans changer la décision ; une pièce refusée ou retirée le refuse (409) |
 | 14 | Un fichier déposé par erreur se remplace-t-il ? (1.7.2) | Oui, avec un motif d'au moins 10 caractères ; l'ancien reste visible, marqué « remplacé » |
 | 15 | Émettre un PV ou un avenant avec son exemplaire exige-t-il un compte du portail ? (1.7.2) | Non : aucun e-mail ne part |
+| 16 | Un fichier remplacé parce qu'il était la pièce d'un autre client reste-t-il ? (1.7.2, 2 décembre 2026) | Non : « Effacer le fichier, garder la trace ». L'admin coche « ce fichier concerne un autre client » au remplacement ; le fichier quitte le disque, la ligne reste avec sa date, son empreinte et le motif, et l'effacement entre au journal (§ 1.7) |
 
 ### Préalables côté agence, hors code
 

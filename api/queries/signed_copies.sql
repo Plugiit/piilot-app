@@ -27,7 +27,7 @@ SELECT
     s.id, s.created_at, s.document_version_id, s.acceptance_report_id, s.amendment_id,
     s.decision, s.input, s.signed_on, s.channel, s.note,
     s.filename, s.size_bytes, s.sha256, s.uploaded_by, s.uploader_email, s.uploader_name,
-    s.replaces_id, s.replace_reason,
+    s.replaces_id, s.replace_reason, s.file_erased_at,
     n.created_at AS replaced_at, n.replace_reason AS replaced_reason
 FROM signed_copies s
 LEFT JOIN project_document_versions v ON v.id = s.document_version_id
@@ -40,11 +40,12 @@ LIMIT 200;
 
 -- name: GetSignedCopy :one
 -- Un exemplaire et ce qu'il faut savoir de sa cible pour le servir ou le
--- remplacer : le type du document (montants caches sans budgets.read), et
--- s'il a deja ete remplace.
+-- remplacer : le type du document (montants caches sans budgets.read), s'il
+-- a deja ete remplace, et si son fichier a ete efface.
 SELECT
     s.id, s.project_id, s.document_version_id, s.acceptance_report_id, s.amendment_id,
     s.original_sha256, s.signed_on, s.channel, s.filename, s.size_bytes, s.storage_key, s.sha256,
+    s.file_erased_at,
     d.id AS document_id, d.kind AS document_kind,
     EXISTS (SELECT 1 FROM signed_copies n WHERE n.replaces_id = s.id) AS replaced
 FROM signed_copies s
@@ -71,19 +72,42 @@ WHERE u.id = sqlc.arg('user_id')
   AND u.deleted_at IS NULL
   AND u.disabled_at IS NULL
   AND NOT EXISTS (SELECT 1 FROM signed_copies n WHERE n.replaces_id = s.id)
+  AND s.file_erased_at IS NULL
   AND ((v.published_at IS NOT NULL AND d.deleted_at IS NULL)
     OR (r.issued_at IS NOT NULL AND r.deleted_at IS NULL)
     OR (m.issued_at IS NOT NULL AND m.deleted_at IS NULL));
 
 -- name: ListEvidenceSignedCopies :many
--- Dossier de preuve : tous les exemplaires d'un projet, remplaces compris.
+-- Dossier de preuve : tous les exemplaires d'un projet, remplaces compris
+-- (un fichier efface y reste comme ligne, sans fichier).
 SELECT
     s.id, s.created_at, s.document_version_id, s.acceptance_report_id, s.amendment_id, s.original_sha256,
     s.decision, s.input, s.signed_on, s.channel, s.note, s.filename, s.size_bytes, s.storage_key, s.sha256,
-    s.uploader_email, s.uploader_name, s.replaces_id, s.replace_reason
+    s.uploader_email, s.uploader_name, s.replaces_id, s.replace_reason, s.file_erased_at
 FROM signed_copies s
 WHERE s.project_id = sqlc.arg('project_id')
 ORDER BY s.created_at, s.id
+LIMIT 1000;
+
+-- name: EraseSignedCopyFile :one
+-- Le fichier remplace etait la piece d'un autre client : la ligne garde ses
+-- dates, ses empreintes et le motif de son remplacement, et perd son nom de
+-- fichier et sa note. La garde ne l'admet qu'une fois, dans la transaction du
+-- remplacement ; le fichier quitte le disque apres sa validation.
+UPDATE signed_copies
+SET file_erased_at = now(), filename = '', note = ''
+WHERE id = sqlc.arg('id') AND file_erased_at IS NULL
+RETURNING storage_key;
+
+-- name: ListErasedSignedCopyKeys :many
+-- Les fichiers d'un autre client effaces au remplacement : la purge
+-- quotidienne les retire encore du disque, sans effet s'ils sont partis. Un
+-- echec du disque, ou un arret entre la validation du remplacement et
+-- l'effacement, les y aurait laisses.
+SELECT storage_key
+FROM signed_copies
+WHERE file_erased_at IS NOT NULL
+ORDER BY file_erased_at DESC
 LIMIT 1000;
 
 -- name: PurgeSignedCopyUploaders :execrows
@@ -104,7 +128,9 @@ WHERE project_id IN (SELECT p.id FROM projects p WHERE p.client_id = sqlc.arg('c
 
 -- name: RgpdClientReplacedSignedCopyKeys :many
 -- Effacement : les fichiers des exemplaires remplaces, que l'export ne
--- contient pas (RgpdClientFiles) mais que l'effacement retire aussi.
+-- contient pas (RgpdClientFiles) mais que l'effacement retire aussi. Un
+-- fichier deja efface y reste : le retirer encore est sans effet, et
+-- rattrape un effacement du disque qui aurait echoue.
 SELECT s.storage_key
 FROM signed_copies s
 WHERE s.project_id IN (SELECT p.id FROM projects p WHERE p.client_id = sqlc.arg('client_id')::uuid)

@@ -1254,7 +1254,36 @@ func cleanDocumentTitle(raw string) (string, error) {
 // conservation, les adresses des relances de PV, et l'identite du salarie qui
 // a depose un exemplaire signe. Ce qui prouve reste : empreinte, date,
 // decision, phrase, nombre de destinataires, fichier signe.
+//
+// Elle repasse aussi sur les fichiers d'un autre client effaces au
+// remplacement d'un exemplaire signe : un echec du disque, ou un arret entre
+// la validation et l'effacement, les y aurait laisses.
 func (s *DocumentService) PurgeEvidence(ctx context.Context) (int64, error) {
+	n, err := s.purgeIdentities(ctx)
+	if sweep := s.sweepErasedSignedCopies(ctx); sweep != nil {
+		err = errors.Join(err, sweep)
+	}
+	return n, err
+}
+
+// sweepErasedSignedCopies retire du disque les fichiers effaces des
+// exemplaires signes. Sans effet pour un fichier deja parti : Remove ignore
+// l'absence.
+func (s *DocumentService) sweepErasedSignedCopies(ctx context.Context) error {
+	keys, err := s.q.ListErasedSignedCopyKeys(ctx)
+	if err != nil {
+		return fmt.Errorf("fichiers effaces des exemplaires signes : %w", err)
+	}
+	var errs []error
+	for _, k := range keys {
+		if err := s.files.Remove(k); err != nil {
+			errs = append(errs, fmt.Errorf("fichier efface %s : %w", k, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (s *DocumentService) purgeIdentities(ctx context.Context) (int64, error) {
 	if s.retention <= 0 {
 		return 0, nil
 	}

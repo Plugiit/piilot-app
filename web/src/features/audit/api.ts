@@ -97,6 +97,7 @@ export const AUDIT_ACTION: Record<string, string> = {
   'acceptance.signed_copy_added': 'Exemplaire signé déposé (PV de recette)',
   'amendment.signed_copy_added': 'Exemplaire signé déposé (avenant)',
   'signed_copy.replaced': 'Exemplaire signé remplacé',
+  'signed_copy.file_erased': 'Fichier d’un exemplaire signé effacé (pièce d’un autre client)',
   'portal.signed_copy_downloaded': 'Exemplaire signé téléchargé (portail)',
   'claude.connected': 'Claude connecté',
   'claude.disconnected': 'Claude déconnecté',

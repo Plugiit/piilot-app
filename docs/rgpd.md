@@ -45,9 +45,9 @@ Un client dont un accusé (lecture ou acceptation d'un document de projet, répo
 
 Un administrateur peut forcer l'effacement avec un motif écrit (`evidence_override_reason`, au moins 10 caractères), gardé avec la demande et inscrit au journal d'audit. L'exécution retire alors aussi les documents, leurs versions, leurs fichiers, les PV de recette, leurs réserves et leurs envois, les avenants, les accusés, et les exemplaires signés avec leurs fichiers, remplacés compris.
 
-L'export d'un client contient ses exemplaires signés en vigueur, fichiers compris, sans l'identité du salarié qui les a déposés ni le motif d'un remplacement. Un exemplaire **remplacé** n'y figure que par une ligne réduite (pièce, date de signature, canal) : il a pu être déposé par erreur, et être le document d'un autre client. L'effacement, lui, en supprime aussi le fichier.
+L'export d'un client contient ses exemplaires signés en vigueur, fichiers compris, sans l'identité du salarié qui les a déposés ni le motif d'un remplacement. Un exemplaire **remplacé** n'y figure que par une ligne réduite (pièce, date de signature, canal) : il a pu être déposé par erreur, et être le document d'un autre client. Cette ligne dit si son fichier a été effacé pour cette raison (`file_erased_at`). L'effacement, lui, en supprime aussi le fichier.
 
-**Limite connue** : un fichier remplacé parce qu'il était la pièce d'un autre client reste rattaché au client sur lequel il a été déposé par erreur. L'effacement de cet autre client ne le trouve pas ; seul l'effacement du client qui le porte le supprime. Le fichier ne s'ouvre plus qu'avec `documents.manage`.
+**Fichier d'un autre client** : quand l'admin remplace un exemplaire déposé par erreur et coche « ce fichier concerne un autre client », l'ancien fichier quitte le disque, avec son nom et la note. La ligne garde sa date, son empreinte et le motif du remplacement, marquée « fichier effacé : pièce d'un autre client », et l'effacement entre au journal d'audit (`signed_copy.file_erased`). Le dossier de preuve et l'export le signalent, sans le servir. Si l'admin ne coche pas, le fichier reste rattaché au client sur lequel il a été déposé, ne s'ouvre plus qu'avec `documents.manage`, et seul l'effacement de ce client le supprime : l'effacement de l'autre client ne le trouve pas.
 
 ## Ce qui est conservé, et pourquoi
 
