@@ -237,7 +237,7 @@ func registerReadTools(s *Server) {
 		pageIn
 	}
 	addRead(s, "list_deliverables", "Livrables",
-		"Les livrables de l'agence et la réponse du client. Lecture seule : déposer ou soumettre un livrable se fait dans Piilot.",
+		"Les livrables de l'agence et la réponse du client, dont les retours qu'il a écrits.",
 		[]route{rDeliverables}, func(ctx context.Context, sess *session, in deliverablesIn) (any, error) {
 			q := values("search", in.Search, "status", in.Status, "project_id", in.ProjectID)
 			paginate(q, in.pageIn)

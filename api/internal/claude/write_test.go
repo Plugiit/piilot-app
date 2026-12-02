@@ -444,3 +444,53 @@ func TestLeRefusDUneRouteRemonteEnErreurDOutil(t *testing.T) {
 		t.Fatalf("refus attendu : %s", errorText(res))
 	}
 }
+
+// La reponse publique a un ticket est un envoi au client : confirm exige, et
+// la valeur is_internal est posee par l'outil, jamais par Claude.
+func TestUneReponseAuClientEstConfirmeeEtPublique(t *testing.T) {
+	var got seen
+	_, session := stack(t, caller(usecase.ScopeRead, usecase.ScopeWrite), func(app *fiber.App, guard *middleware.Guard) {
+		app.Post("/api/v1/admin/tickets/:id/messages", guard.Authenticated, func(c fiber.Ctx) error {
+			got.record(c)
+			return c.JSON(fiber.Map{"ok": true})
+		})
+	})
+	ticket := uuid.NewString()
+	for _, args := range []map[string]any{
+		{"ticket_id": ticket, "body": "Bonjour, c'est en ligne."},
+		{"ticket_id": ticket, "body": "Bonjour, c'est en ligne.", "confirm": true, "is_internal": true},
+	} {
+		if res := callTool(t, session, "reply_to_ticket", args); !res.IsError {
+			t.Fatalf("reponse acceptee : %v", args)
+		}
+	}
+	if got.calls != 0 {
+		t.Fatal("la route ne doit pas etre appelee")
+	}
+	if res := callTool(t, session, "reply_to_ticket", map[string]any{"ticket_id": ticket, "body": "Bonjour, c'est en ligne.", "confirm": true}); res.IsError {
+		t.Fatalf("reponse refusee : %s", errorText(res))
+	}
+	var body map[string]any
+	_ = json.Unmarshal(got.body, &body)
+	if body["is_internal"] != false || len(body) != 2 {
+		t.Fatalf("corps : %s", got.body)
+	}
+}
+
+// closedRoutes : ce que l'arbitrage laisse hors du connecteur. Mettre a jour
+// Piilot ou un site client touche la production : c'est un geste fait dans
+// l'interface, pas confie a Claude.
+var closedRoutes = []route{
+	admin(http.MethodPost, "/system/update"),
+	admin(http.MethodPost, "/system/update/check"),
+	admin(http.MethodPost, "/projects/{id}/site-updates/runs"),
+}
+
+func TestCertainesRoutesRestentFermees(t *testing.T) {
+	s, _ := newTestServer(stubAuth{})
+	for _, r := range closedRoutes {
+		if s.routes[r] {
+			t.Fatalf("%s %s ne doit etre ouverte a aucun outil", r.method, r.pattern)
+		}
+	}
+}

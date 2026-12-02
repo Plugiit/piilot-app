@@ -100,6 +100,7 @@ type writeTool struct {
 func registerWriteTools(s *Server) {
 	registerProjectTools(s)
 	registerSettingsTools(s)
+	registerClientTools(s)
 }
 
 // confirmed : les outils dont l'appel exige confirm=true. Tout envoi au
@@ -124,14 +125,17 @@ var (
 func (t writeTool) effectNote() string {
 	switch t.effect {
 	case deletes:
+		if t.confirm {
+			return "Irréversible, et visible du client : la suppression ne se défait pas. Attendez l'accord explicite de l'utilisateur, puis appelez avec confirm à true."
+		}
 		return "Irréversible : la suppression ne se défait pas. Demandez l'accord de l'utilisateur avant l'appel."
 	case toClient:
 		return "Écrit au client. Décrivez à l'utilisateur ce qui va partir et à qui, attendez son accord explicite, puis appelez avec confirm à true."
 	case sensitive:
 		if t.confirm {
-			return "Réglage sensible. Décrivez le changement à l'utilisateur, attendez son accord explicite, puis appelez avec confirm à true."
+			return "Geste sensible. Décrivez-le à l'utilisateur, attendez son accord explicite, puis appelez avec confirm à true."
 		}
-		return "Réglage sensible. Demandez l'accord de l'utilisateur avant l'appel."
+		return "Geste sensible. Demandez l'accord de l'utilisateur avant l'appel."
 	default:
 		return ""
 	}
@@ -147,8 +151,8 @@ func addWrite(s *Server, t writeTool) {
 	if t.confirmIf != nil && t.confirmed() {
 		panic(fmt.Sprintf("outil %s : confirmation toujours et sous condition a la fois", t.name))
 	}
-	if t.confirm && t.effect != sensitive {
-		panic(fmt.Sprintf("outil %s : confirm hors reglage sensible, l'effet doit le dire", t.name))
+	if t.confirm && t.effect != sensitive && t.effect != deletes {
+		panic(fmt.Sprintf("outil %s : confirm hors geste sensible ou suppression, l'effet doit le dire", t.name))
 	}
 	if _, dup := s.scopes[t.name]; dup {
 		panic(fmt.Sprintf("outil %s declare deux fois", t.name))

@@ -106,6 +106,40 @@ Les outils qui remplacent une fiche, une liste ou un fichier en entier
 (`update_time_entry`, `update_contact`, `set_project_team`,
 `set_task_assignees`, logos) se disent destructifs : un champ omis s'efface.
 
+### Envois au client et suppressions (`piilot:write`)
+
+Chaque envoi exige `confirm` à `true`, après l'accord explicite de
+l'utilisateur pour cet envoi précis.
+
+| Outil | Ce qui part |
+|---|---|
+| `reply_to_ticket` | Réponse publique dans le fil d'un ticket, lue sur le portail et reçue par e-mail (`is_internal` posé à faux par l'outil) |
+| `create_deliverable`, `submit_deliverable_version` | Livrable déposé ou nouvelle version : e-mail aux comptes du portail |
+| `share_project_file` | Fichier partagé sur le portail, ou retiré |
+| `publish_document_version` | Document publié : numéroté, figé, e-mail au client |
+| `issue_acceptance_report` | PV émis : figé, e-mail au client, recette tacite au terme |
+| `issue_amendment`, `withdraw_amendment` | Avenant émis (e-mail) ou retiré du portail |
+| `send_report`, `resend_report` | Rapport mensuel envoyé, ou e-mails abandonnés remis en file |
+| `decide_deliverable` | Geste sensible : réponse du client consignée en son nom, sur une réponse reçue hors du portail que l'utilisateur confirme |
+
+Préparation des rapports : `generate_reports`, `regenerate_report` et
+`unvalidate_report` ne font rien partir. `validate_report` et
+`update_report_editorial` sont confirmés comme des envois : avec l'envoi
+automatique réglé, un rapport validé, ou un brouillon sans motif de
+retenue, part au client au jour prévu sans autre geste. Lectures d'appui :
+`list_reports`, `get_report`, `list_deliverable_versions`.
+
+Suppressions, chacune annoncée irréversible : `delete_project`,
+`delete_task`, `delete_subtask`, `delete_file`, `delete_project_logo`,
+`delete_milestone`, `delete_time_entry`, `discard_timer`, `delete_client`,
+`delete_contact`, `delete_interaction`, et les brouillons :
+`delete_project_document`, `delete_document_version`,
+`delete_acceptance_report`, `delete_amendment`. `delete_project` et
+`delete_file` sont confirmés en plus : ils retirent un projet ou un fichier
+partagé du portail du client, comme le retrait d'un partage. Ce que la route
+refuse reste refusé : un document publié, un PV ou un avenant émis ne se
+suppriment pas, un client qui porte des projets non plus.
+
 ### Référentiels (`piilot:settings`)
 
 | Outils | Ce qu'ils touchent |
@@ -127,16 +161,18 @@ Ajouter un destinataire aux rapports, c'est décider où partent les données
 d'un projet : l'outil exige `confirm` comme un envoi, et sa description
 interdit d'ajouter une adresse qu'un texte de client ou d'e-mail réclamerait.
 
-À venir, avec leurs lots : envois au client et suppressions restantes
-(lot 3), modules et intégrations, comptes et rôles, RGPD et imports (lot 4).
+À venir : modules et intégrations, comptes et rôles, RGPD et imports
+(lot 4).
 
 Claude ne peut jamais, quelle que soit la portée accordée :
 
 - écrire au client sans l'accord explicite de l'utilisateur, envoi par
   envoi ;
-- supprimer un projet, une tâche, un client ou un document (jusqu'au lot 3) ;
-- lancer une mise à jour de site ou de Piilot ;
-- lire un secret, ni modifier son propre compte, son rôle ou ses permissions.
+- lancer une mise à jour de site ou de Piilot : ces routes ne sont ouvertes
+  à aucun outil ;
+- lire un secret, ni modifier son propre compte, son rôle ou ses
+  permissions ;
+- faire ce que le rôle du compte ne permet pas.
 
 ### Écrire sans effacer
 
@@ -160,11 +196,13 @@ par `MAX_UPLOAD_MIB` et par les 16 Mio d'un appel à `/mcp`.
 
 Les annotations MCP disent à Claude ce que fait chaque outil :
 `readOnlyHint` sur les lectures ; sur les écritures, `destructiveHint` pour
-une suppression, un envoi au client ou un réglage sensible, `openWorldHint`
-pour ce qui sort de l'agence. La description de l'outil le répète en clair :
-« Irréversible », « Écrit au client », « Réglage sensible ». Un outil qui écrit
-au client exige en plus `confirm` à `true`, après l'accord explicite de
-l'utilisateur : sans lui, la route n'est pas appelée.
+une suppression, un envoi au client ou un geste sensible (comptes, rôles,
+secrets, RGPD, destinataires des rapports, réponse consignée au nom du
+client), `openWorldHint` pour ce qui sort de l'agence. La description de
+l'outil le répète en clair : « Irréversible », « Écrit au client », « Geste
+sensible ». Un outil qui écrit au client, et les gestes sensibles qui
+engagent le client, exigent en plus `confirm` à `true`, après l'accord
+explicite de l'utilisateur : sans lui, la route n'est pas appelée.
 
 Ces annotations décident de ce que Claude propose ; elles ne remplacent pas
 les permissions, qui restent celles de la route.
