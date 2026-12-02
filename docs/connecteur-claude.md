@@ -233,11 +233,11 @@ Garde-fous propres à cette famille :
   réinitialisation, effacement RGPD) et sur les permissions de son propre
   rôle. Les identifiants sont comparés en UUID, quelle que soit leur
   écriture (majuscules, accolades), et repartent sous forme canonique.
-  L'API refuse aussi le rôle, la désactivation et la réactivation de son
-  propre compte (`SELF_CHANGE`), garde toujours un admin actif (`LAST_ADMIN`)
-  et verrouille le rôle admin (`ROLE_LOCKED`). Elle ne refuse pas, en
-  revanche, le lien de réinitialisation ni l'effacement RGPD de son propre
-  compte : là, seul le connecteur protège.
+  L'API refuse aussi chacun de ces gestes sur son propre compte
+  (`SELF_CHANGE`), garde toujours un admin actif (`LAST_ADMIN`, décompte
+  verrouillé dans la transaction, même sous deux retraits simultanés) et
+  verrouille le rôle admin (`ROLE_LOCKED`) : le connecteur ne compte pas sur
+  elle seule, ni elle sur lui.
 - **Fermées à tout outil**, et vérifiées par test : lancer une mise à jour de
   site ou de Piilot, tirer un jeton de sauvegarde de site (il ne se montre
   qu'une fois : masqué, il serait perdu), télécharger un export RGPD ou CSV,

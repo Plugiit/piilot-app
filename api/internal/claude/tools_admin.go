@@ -61,7 +61,8 @@ func notOwnRole(sess *session, ids []string, _ map[string]any) error {
 // notSelfErasure refuse d'effacer le compte connecte. L'identifiant est lu
 // comme la route le lit (majuscules, accolades, urn:uuid…), compare en UUID,
 // puis renvoye sous sa forme canonique : la route voit ce qui a ete verifie.
-// L'API, elle, ne refuse pas qu'un admin s'efface.
+// L'API le refuse aussi (SELF_CHANGE) : le connecteur ne compte pas sur elle
+// seule.
 func notSelfErasure(sess *session, _ []string, body map[string]any) error {
 	raw, _ := body["subject_id"].(string)
 	id, err := uuid.Parse(strings.TrimSpace(raw))
