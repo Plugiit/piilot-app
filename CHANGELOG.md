@@ -11,6 +11,40 @@ de release GitHub. Voir « Publier une version » dans le README.
 
 <!-- releases -->
 
+## [1.7.2] — Exemplaires signés et connecteur Claude en écriture
+
+Deux nouveautés et un correctif. L'admin enregistre désormais une pièce signée hors du portail (un devis renvoyé signé par e-mail, un PV signé sur papier), qui vaut décision. Le connecteur Claude passe de la lecture à l'écriture sur tout le back-office. Enfin, l'API refuse les gestes dangereux sur son propre compte et ne laisse plus disparaître le dernier admin.
+
+### Nouveautés
+
+#### Exemplaires signés hors plateforme
+
+- **Sur les documents à accepter, les PV de recette et les avenants**, l'admin dépose l'exemplaire signé par le client, en PDF, avec la date de signature, le canal de réception (e-mail, courrier, signature électronique tierce, autre) et une note. L'exemplaire est figé par son empreinte SHA-256.
+- **Il vaut décision**, à la date de signature : la version du document passe acceptée, ce qui lève le blocage d'étape et l'« en attente du client » ; pour un PV, l'admin choisit l'issue (sans réserves, avec réserves qui deviennent des tickets, refus) ; un avenant signé vaut acceptation.
+- **Deux cas** : déposer l'original et l'exemplaire signé ensemble (la version est publiée déjà acceptée, sans e-mail au client), ou joindre l'exemplaire à une version déjà publiée. Un PV ou un avenant peut être émis et signé en une fois, sans compte du portail.
+- **Décision déjà prise** sur le portail, ou PV tacite : l'exemplaire s'ajoute en complément, sans changer la décision. Une pièce refusée ou retirée le refuse.
+- **Remplacement** d'un exemplaire déposé par erreur, avec un motif : l'ancien reste visible de l'admin, marqué « remplacé ». S'il concernait un autre client, une case l'efface du disque en gardant sa trace (date, empreinte, motif).
+- **Portail** : le client voit l'original et l'exemplaire signé, avec « Signé le …, reçu par … », et peut les télécharger. Aucun e-mail ne part.
+- **Preuve distincte** : l'exemplaire est en ajout seul, inscrit au journal d'audit, au dossier de preuve et à l'export RGPD, et n'imite jamais un accusé du client. Seul l'admin le dépose (`documents.manage`) ; une pièce chiffrée reste sous `budgets.read`.
+
+#### Connecteur Claude en écriture
+
+- **Deux portées nouvelles**, chacune accordée à part sur l'écran de consentement : `piilot:write` (« Modifier », gestion de projet, CRM, envois au client) et `piilot:settings` (« Régler », jamais cochée par défaut : référentiels, modules et intégrations, comptes et rôles, RGPD et imports). Une connexion existante n'obtient une nouvelle portée que par un nouveau consentement.
+- **Outils** : projets, équipe, tâches, sous-tâches, commentaires, jalons, temps et chrono, tickets, livrables, documents, PV, avenants ; clients, contacts, interactions ; modèles de projet, services, réponses types, formules de maintenance, applications de la barre latérale, réglages de la recette et des rapports ; modules, comptes et rôles, RGPD, imports.
+- **Liste filtrée par portée** : Claude ne reçoit que les outils de ce qui a été accordé (38 en lecture, 114 avec « Modifier », 198 avec tout), ce qui réduit ce que chaque conversation charge.
+- **Garde-fous** : tout geste qui atteint le client (réponse publique, publication, émission, envoi de rapport) exige une confirmation explicite ; chaque suppression est annoncée irréversible ; aucun geste sur son propre compte ; les secrets s'écrivent sans jamais être relus. Restent fermés à tout outil : lancer une mise à jour de Piilot ou d'un site, et tirer le jeton de sauvegarde d'un site.
+- Chaque outil rappelle la route de l'interface au nom du compte : mêmes permissions, même validation, même journal d'audit (agent « Piilot MCP (Claude) »).
+
+### Corrections
+
+- **Gestes sur son propre compte** : l'API refuse (409 `SELF_CHANGE`) d'envoyer un lien de réinitialisation ou de lancer un effacement RGPD sur le compte de l'appelant.
+- **Dernier admin** : il est compté sous verrou dans la transaction qui le retire. Deux désactivations ou changements de rôle simultanés ne peuvent plus laisser l'instance sans admin actif (409 `LAST_ADMIN`).
+
+### À savoir pour le déploiement
+
+- Migration appliquée au démarrage : 000070, exemplaires signés hors plateforme.
+- Connecteur Claude : les connexions existantes restent en lecture. Pour écrire ou régler, reconnecter Piilot dans Claude et cocher « Modifier » ou « Régler ». La documentation (`docs/connecteur-claude.md`) et la décision D14 décrivent le périmètre et ses garde-fous.
+
 ## [1.7.1] — Correctifs · 2026-11-30
 
 Trois correctifs après la 1.7.0 : un PV de recette clos valide ses livrables, le client lit un libellé clair quand son site tombe, et l'adresse du visiteur est la bonne derrière Cloudflare.
